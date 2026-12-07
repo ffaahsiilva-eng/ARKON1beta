@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using UnityEngine;
 using UnityEngine.EventSystems;
@@ -24,14 +24,14 @@ namespace Survival2D.UI
 
         private static readonly List<AccountCharacterInfo> AccountCharacters = new List<AccountCharacterInfo>
         {
-            new AccountCharacterInfo { id = "arkon_pumpkin", name = "FabregasZ", className = "Cavaleiro Abóbora", modelResource = null },
-            new AccountCharacterInfo { id = "arkon_char_inicial", name = "Kaelen", className = "Guardião de Arkon", modelResource = "Models/CharInicial" }
+            new AccountCharacterInfo { id = "arkon_pumpkin", name = "FabregasZ", className = "Cavaleiro AbÃ³bora", modelResource = null },
+            new AccountCharacterInfo { id = "arkon_char_inicial", name = "Kaelen", className = "GuardiÃ£o de Arkon", modelResource = "Models/CharInicial" }
         };
 
         public static int SelectedSlotIndex { get; private set; } = 0;
         public static string SelectedCharacterId { get; private set; } = "arkon_pumpkin";
         public static string SelectedCharacterName { get; private set; } = "FabregasZ";
-        public static string SelectedCharacterClass { get; private set; } = "Cavaleiro Abóbora";
+        public static string SelectedCharacterClass { get; private set; } = "Cavaleiro AbÃ³bora";
         public static string SelectedCharacterModelResource { get; private set; } = null;
 
         public static void AddAccountCharacter(string id, string charName, string className)
@@ -336,7 +336,7 @@ namespace Survival2D.UI
             var player = GameObject.FindGameObjectWithTag("Player");
             if (player == null) return;
 
-            GameObject prefab = Resources.Load<GameObject>(SelectedCharacterModelResource);
+            GameObject prefab = Survival2D.Core.ArkonModels.Load(SelectedCharacterModelResource);
             if (prefab == null) return;
 
             // Hide original character body renderers while keeping sword, shield, wings, and shadow intact

@@ -1,4 +1,4 @@
-using UnityEngine;
+﻿using UnityEngine;
 using UnityEngine.UI;
 using Survival2D.Inventory;
 
@@ -43,7 +43,7 @@ namespace Survival2D.World
         {
             if (amount <= 0) return;
 
-            GameObject prefab = Resources.Load<GameObject>("Models/BetaCoin_Tripo");
+            GameObject prefab = Survival2D.Core.ArkonModels.Load("BetaCoin_Tripo");
             GameObject go = prefab != null
                 ? Instantiate(prefab)
                 : GameObject.CreatePrimitive(PrimitiveType.Cylinder);
@@ -158,7 +158,7 @@ namespace Survival2D.World
 
         private static void SpawnPotionModel(Vector3 worldPos, string objName, string itemId, Color baseCol, Color emissiveCol)
         {
-            GameObject prefab = Resources.Load<GameObject>("Models/ElixirPower_Tripo");
+            GameObject prefab = Survival2D.Core.ArkonModels.Load("ElixirPower_Tripo");
             GameObject go = prefab != null
                 ? Instantiate(prefab)
                 : GameObject.CreatePrimitive(PrimitiveType.Capsule);

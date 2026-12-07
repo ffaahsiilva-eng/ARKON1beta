@@ -1,11 +1,11 @@
-using System.Collections.Generic;
+﻿using System.Collections.Generic;
 using UnityEngine;
 
 namespace Survival2D.NPC
 {
     /// <summary>
     /// Automatically populates Pedra-Clara's central safe plaza with canonical NPCs:
-    /// Capitão Rowan (Quests), Mercadora Elara (Shop), and Ferreiro Borin (Forge).
+    /// CapitÃ£o Rowan (Quests), Mercadora Elara (Shop), and Ferreiro Borin (Forge).
     /// </summary>
     public class PedraClaraNpcSpawner : MonoBehaviour
     {
@@ -23,10 +23,10 @@ namespace Survival2D.NPC
                 "NPC_CapitaoRowan",
                 new Vector3(-5.2f, 0f, 5.2f),
                 new Vector3(0f, 225f, 0f),
-                "Capitão Rowan",
-                "Missões",
+                "CapitÃ£o Rowan",
+                "MissÃµes",
                 NpcRole.QuestGiver,
-                "Os Tetel estão rondando cada vez mais perto das muralhas de Pedra-Clara.",
+                "Os Tetel estÃ£o rondando cada vez mais perto das muralhas de Pedra-Clara.",
                 new Color(0.18f, 0.42f, 0.78f, 1f)
             );
 
@@ -48,7 +48,7 @@ namespace Survival2D.NPC
                 "Ferreiro Borin",
                 "Forja de Kaldor",
                 NpcRole.Blacksmith,
-                "Aço bom precisa de martelo firme. Posso temperar sua espada ou escudo.",
+                "AÃ§o bom precisa de martelo firme. Posso temperar sua espada ou escudo.",
                 new Color(0.75f, 0.38f, 0.14f, 1f)
             );
         }
@@ -122,7 +122,7 @@ namespace Survival2D.NPC
             NpcRole role,
             string greeting)
         {
-            GameObject prefab = Resources.Load<GameObject>(modelResource);
+            GameObject prefab = Survival2D.Core.ArkonModels.Load(modelResource);
             if (prefab == null) return false;
 
             GameObject model = Instantiate(prefab, root.transform, false);

@@ -408,7 +408,7 @@ namespace Survival2D.World
             }
 
             // Decorative rocks / trees around arena
-            GameObject rockPrefab = Resources.Load<GameObject>("Models/PedraRocha");
+            GameObject rockPrefab = Survival2D.Core.ArkonModels.Load("PedraRocha");
             if (rockPrefab != null)
             {
                 var rng = new System.Random((int)dim * 9173 + 17);

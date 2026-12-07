@@ -1,4 +1,4 @@
-using System.Collections.Generic;
+﻿using System.Collections.Generic;
 using UnityEngine;
 using UnityEngine.Rendering;
 using UnityEngine.Rendering.Universal;
@@ -312,7 +312,7 @@ namespace Survival2D.Core
             const float plazaHeight = 0.24f;
             if (GameObject.Find("ElevatedPlazaRoot") != null) return;
 
-            GameObject floorPrefab = Resources.Load<GameObject>("Models/PlazaFloor_Tripo");
+            GameObject floorPrefab = Survival2D.Core.ArkonModels.Load("PlazaFloor_Tripo");
             if (floorPrefab == null) return;
 
             var root = new GameObject("ElevatedPlazaRoot");
@@ -493,7 +493,7 @@ namespace Survival2D.Core
 
         private void ReplaceBraziersWithLampPosts()
         {
-            GameObject lampPrefab = Resources.Load<GameObject>("Models/StreetLamp_Tripo");
+            GameObject lampPrefab = Survival2D.Core.ArkonModels.Load("StreetLamp_Tripo");
             if (lampPrefab == null) return;
 
             EnsureLampGlowMaterials();
@@ -599,7 +599,7 @@ namespace Survival2D.Core
 
         private void ReplacePlazaCratesWithTripoModel()
         {
-            GameObject propPrefab = Resources.Load<GameObject>("Models/PlazaCrate_Tripo");
+            GameObject propPrefab = Survival2D.Core.ArkonModels.Load("PlazaCrate_Tripo");
             if (propPrefab == null) return;
 
             Bounds cb = MeasureBounds(propPrefab);
@@ -644,7 +644,7 @@ namespace Survival2D.Core
 
         private void ReplacePlazaBenchesWithTripoModel()
         {
-            GameObject benchPrefab = Resources.Load<GameObject>("Models/PlazaBench_Tripo");
+            GameObject benchPrefab = Survival2D.Core.ArkonModels.Load("PlazaBench_Tripo");
             if (benchPrefab == null) return;
 
             Bounds bb = MeasureBounds(benchPrefab);
@@ -775,7 +775,7 @@ namespace Survival2D.Core
             string gateName = wallName + "_PortaoEntrada";
             if (parent != null && parent.Find(gateName) != null) return;
 
-            GameObject gatePrefab = Resources.Load<GameObject>("Models/PortaoEntrada");
+            GameObject gatePrefab = Survival2D.Core.ArkonModels.Load("PortaoEntrada");
             if (gatePrefab == null) return;
 
             Bounds gb = MeasureBounds(gatePrefab);
@@ -802,7 +802,7 @@ namespace Survival2D.Core
             string bridgeName = wallName + "_Ponte";
             if (parent != null && parent.Find(bridgeName) != null) return;
 
-            GameObject bridgePrefab = Resources.Load<GameObject>("Models/Ponte");
+            GameObject bridgePrefab = Survival2D.Core.ArkonModels.Load("Ponte");
             if (bridgePrefab == null) return;
 
             Bounds pb = MeasureBounds(bridgePrefab);
@@ -865,7 +865,7 @@ namespace Survival2D.Core
 
         private void ReplaceWallsWithMuroBaixo()
         {
-            GameObject wallPrefab = Resources.Load<GameObject>("Models/MuroBaixo");
+            GameObject wallPrefab = Survival2D.Core.ArkonModels.Load("MuroBaixo");
             if (wallPrefab == null)
             {
                 ApplyWallTexture();
@@ -1107,7 +1107,7 @@ namespace Survival2D.Core
         private void BuildVillageLake()
         {
             if (GameObject.Find("VillageLake_Root") != null) return;
-            GameObject lakePrefab = Resources.Load<GameObject>("Models/VillageLake_Tripo");
+            GameObject lakePrefab = Survival2D.Core.ArkonModels.Load("VillageLake_Tripo");
             if (lakePrefab == null) return;
 
             var root = new GameObject("VillageLake_Root");
@@ -1210,7 +1210,7 @@ namespace Survival2D.Core
         {
             if (GameObject.Find("BosqueAurelia_Root") != null) return;
 
-            GameObject bosquePrefab = Resources.Load<GameObject>("Models/MapaBosque");
+            GameObject bosquePrefab = Survival2D.Core.ArkonModels.Load("MapaBosque");
             if (bosquePrefab == null) return;
 
             Bounds mb = MeasureBounds(bosquePrefab);
@@ -1423,7 +1423,7 @@ namespace Survival2D.Core
             var oldClusters = GameObject.Find("CartoonGrassClusters");
             if (oldClusters != null) Destroy(oldClusters);
 
-            GameObject grassPrefab = Resources.Load<GameObject>("Models/CartoonGrass_Tripo");
+            GameObject grassPrefab = Survival2D.Core.ArkonModels.Load("CartoonGrass_Tripo");
             if (grassPrefab == null) return;
 
             var grassRoot = new GameObject("FullMeadowGrass_3D");
@@ -1567,7 +1567,7 @@ namespace Survival2D.Core
         private void ScatterCartoonRocksOnGrass()
         {
             if (GameObject.Find("VillageRocks_Root") != null) return;
-            GameObject rockPrefab = Resources.Load<GameObject>("Models/PedraRocha");
+            GameObject rockPrefab = Survival2D.Core.ArkonModels.Load("PedraRocha");
             if (rockPrefab == null) return;
 
             var root = new GameObject("VillageRocks_Root");
@@ -1726,7 +1726,7 @@ namespace Survival2D.Core
         private void AttachHeroSword(GameObject player)
         {
             if (player == null) return;
-            GameObject swordPrefab = Resources.Load<GameObject>("Models/HeroSword_Tripo");
+            GameObject swordPrefab = Survival2D.Core.ArkonModels.Load("HeroSword_Tripo");
             if (swordPrefab == null) return;
 
             Animator anim = player.GetComponentInChildren<Animator>();
@@ -1772,7 +1772,7 @@ namespace Survival2D.Core
             GameObject swordInst = Instantiate(swordPrefab, swordPivot, false);
             swordInst.name = "HeroSwordMesh";
             swordInst.transform.localScale = Vector3.one;
-            // Align hilt->tip along -Y and flip 180° around blade axis so the curved cutting edge faces forward/outward
+            // Align hilt->tip along -Y and flip 180Â° around blade axis so the curved cutting edge faces forward/outward
             Quaternion alignRot = Quaternion.AngleAxis(180f, Vector3.down) * Quaternion.FromToRotation(hiltToTip.normalized, Vector3.down);
             swordInst.transform.localRotation = alignRot;
             swordInst.transform.localPosition = -(alignRot * hiltLocal);
@@ -1796,7 +1796,7 @@ namespace Survival2D.Core
         private void AttachHeroShield(GameObject player)
         {
             if (player == null) return;
-            GameObject shieldPrefab = Resources.Load<GameObject>("Models/HeroShield_Tripo");
+            GameObject shieldPrefab = Survival2D.Core.ArkonModels.Load("HeroShield_Tripo");
             if (shieldPrefab == null) return;
 
             Animator anim = player.GetComponentInChildren<Animator>();
@@ -1880,7 +1880,7 @@ namespace Survival2D.Core
             {
                 // glTFast 4+ converts glTF's right-handed space to Unity's left-handed space by
                 // inverting the X axis, so the shield's decorated face ends up on the opposite
-                // side of the thinnest axis in Unity space (the sword needed the same 180° flip
+                // side of the thinnest axis in Unity space (the sword needed the same 180Â° flip
                 // so its cutting edge faces forward/outward). Mirror the assumed face normal
                 // across the YZ plane, or the modifier would point the back of the shield outward.
                 Vector3 faceNormal = new Vector3(-localNormal.x, localNormal.y, localNormal.z);
@@ -1893,7 +1893,7 @@ namespace Survival2D.Core
         private void AttachHeroWings(GameObject player)
         {
             if (player == null) return;
-            GameObject wingsPrefab = Resources.Load<GameObject>("Models/AsasInicial");
+            GameObject wingsPrefab = Survival2D.Core.ArkonModels.Load("AsasInicial");
             if (wingsPrefab == null) return;
 
             Transform wingsPivot = player.transform.Find("WingsAttachPivot");

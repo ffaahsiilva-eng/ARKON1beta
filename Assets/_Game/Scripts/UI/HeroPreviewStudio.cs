@@ -1,4 +1,4 @@
-using UnityEngine;
+﻿using UnityEngine;
 using Survival2D.Player;
 
 namespace Survival2D.UI
@@ -85,7 +85,7 @@ namespace Survival2D.UI
         private bool chestBaseScaleCached;
 
         // Shield facing in the hero preview clone: OpenSwordArcModifier is destroyed in the
-        // clone, so nothing orients the shield pivot — it keeps the forearm bone's orientation
+        // clone, so nothing orients the shield pivot â€” it keeps the forearm bone's orientation
         // and the decorated face can end up pointing backwards. We orient it like the in-game
         // arm pose (see OpenSwordArcModifier.PositionShieldOnLeftArm).
         private Transform cloneShieldPivot;
@@ -347,7 +347,7 @@ namespace Survival2D.UI
 
         private void CloneCustomModel(string modelResource)
         {
-            GameObject prefab = Resources.Load<GameObject>(modelResource);
+            GameObject prefab = Survival2D.Core.ArkonModels.Load(modelResource);
             if (prefab == null) return;
 
             if (heroClone != null) Destroy(heroClone);
@@ -522,7 +522,7 @@ namespace Survival2D.UI
         {
             if (shieldCam == null) return;
 
-            GameObject shieldPrefab = Resources.Load<GameObject>("Models/HeroShield_Tripo");
+            GameObject shieldPrefab = Survival2D.Core.ArkonModels.Load("HeroShield_Tripo");
             if (shieldPrefab == null) return;
 
             if (shieldShowcase != null) Destroy(shieldShowcase.gameObject);
@@ -570,7 +570,7 @@ namespace Survival2D.UI
         {
             if (wingsCam == null) return;
 
-            GameObject wingsPrefab = Resources.Load<GameObject>("Models/CosmicWings3D");
+            GameObject wingsPrefab = Survival2D.Core.ArkonModels.Load("CosmicWings3D");
             if (wingsPrefab == null) return;
 
             if (wingsShowcase != null) Destroy(wingsShowcase.gameObject);
@@ -620,7 +620,7 @@ namespace Survival2D.UI
         {
             if (elixirCam == null) return;
 
-            GameObject elixirPrefab = Resources.Load<GameObject>("Models/ElixirPower_Tripo");
+            GameObject elixirPrefab = Survival2D.Core.ArkonModels.Load("ElixirPower_Tripo");
             if (elixirPrefab == null) return;
 
             if (elixirShowcase != null) Destroy(elixirShowcase.gameObject);
@@ -674,7 +674,7 @@ namespace Survival2D.UI
         {
             if (healthPotionCam == null) return;
 
-            GameObject potPrefab = Resources.Load<GameObject>("Models/ElixirPower_Tripo");
+            GameObject potPrefab = Survival2D.Core.ArkonModels.Load("ElixirPower_Tripo");
             if (potPrefab == null) return;
 
             if (healthPotionShowcase != null) Destroy(healthPotionShowcase.gameObject);
@@ -899,7 +899,7 @@ namespace Survival2D.UI
         /// pivot space, using the same thinnest-axis rule as CartoonStyleApplier.AttachHeroShield.
         /// The face normal is mirrored across the YZ plane because glTFast 4+ inverts the X axis
         /// when converting glTF to Unity space, so the decorated face sits on the opposite side
-        /// of the thinnest axis (same reason the sword needed its 180° flip).
+        /// of the thinnest axis (same reason the sword needed its 180Â° flip).
         /// </summary>
         private void CacheCloneShield()
         {
