@@ -15,8 +15,6 @@ namespace Survival2D.Player
 
         [Header("Wide Horizontal Slash")]
         [SerializeField] private float slashDuration = 0.34f;
-        [SerializeField] private float slashStartAngle = 78f;
-        [SerializeField] private float slashEndAngle = -78f;
 
         [Header("Thrust")]
         [SerializeField] private float thrustDuration = 0.34f;

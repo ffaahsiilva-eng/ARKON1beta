@@ -104,8 +104,11 @@ namespace Survival2D.Core
                 urp.msaaSampleCount = 2;
                 urp.shadowCascadeCount = 1;
                 urp.shadowDistance = 28f;
-                urp.supportsCameraDepthTexture = true;
-                urp.supportsCameraOpaqueTexture = true;
+                // Nada neste projeto amostra _CameraDepthTexture/_CameraOpaqueTexture, e liga-los
+                // forca um passo de geometria inteiro (DepthOnly) + copia de tela por frame.
+                urp.supportsCameraDepthTexture = false;
+                urp.supportsCameraOpaqueTexture = false;
+                urp.maxAdditionalLightsCount = 4;
             }
         }
 
@@ -2280,7 +2283,11 @@ namespace Survival2D.Core
 
             var quad = GameObject.CreatePrimitive(PrimitiveType.Quad);
             quad.name = shadowName;
-            if (quad.TryGetComponent<Collider>(out var col)) Destroy(col);
+            if (quad.TryGetComponent<Collider>(out var col))
+            {
+                col.enabled = false;
+                Destroy(col);
+            }
 
             if (parentToTarget)
             {
@@ -2381,7 +2388,11 @@ namespace Survival2D.Core
 
             var circleQuad = GameObject.CreatePrimitive(PrimitiveType.Quad);
             circleQuad.name = "PlayerGroundCircleEffect";
-            if (circleQuad.TryGetComponent<Collider>(out var cCol)) Destroy(cCol);
+            if (circleQuad.TryGetComponent<Collider>(out var cCol))
+            {
+                cCol.enabled = false;
+                Destroy(cCol);
+            }
             circleQuad.transform.SetParent(playerShadow, false);
             circleQuad.transform.localPosition = new Vector3(0f, 0f, -0.006f);
             circleQuad.transform.localRotation = Quaternion.identity;

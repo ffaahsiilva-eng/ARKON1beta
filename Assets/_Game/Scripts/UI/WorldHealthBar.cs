@@ -69,10 +69,14 @@ namespace Survival2D.UI
             // Background / ink border
             GameObject bg = GameObject.CreatePrimitive(PrimitiveType.Quad);
             bg.name = "BG";
+            var colBg = bg.GetComponent<Collider>();
+            if (colBg != null)
+            {
+                colBg.enabled = false;
+                if (Application.isPlaying) Destroy(colBg); else DestroyImmediate(colBg);
+            }
             bg.transform.SetParent(barRoot, false);
             bg.transform.localScale = new Vector3(width + 0.04f, height + 0.035f, 1f);
-            var colBg = bg.GetComponent<Collider>();
-            if (colBg != null) { if (Application.isPlaying) Destroy(colBg); else DestroyImmediate(colBg); }
             var bgMat = new Material(unlitShader);
             bgMat.SetColor("_BaseColor", new Color(0.06f, 0.06f, 0.08f, 0.95f));
             bgMat.color = new Color(0.06f, 0.06f, 0.08f, 0.95f);
@@ -84,11 +88,15 @@ namespace Survival2D.UI
             // Red health fill
             GameObject fill = GameObject.CreatePrimitive(PrimitiveType.Quad);
             fill.name = "Fill";
+            var colFill = fill.GetComponent<Collider>();
+            if (colFill != null)
+            {
+                colFill.enabled = false;
+                if (Application.isPlaying) Destroy(colFill); else DestroyImmediate(colFill);
+            }
             fill.transform.SetParent(barRoot, false);
             fill.transform.localScale = new Vector3(width, height, 1f);
             fill.transform.localPosition = new Vector3(0f, 0f, -0.01f);
-            var colFill = fill.GetComponent<Collider>();
-            if (colFill != null) { if (Application.isPlaying) Destroy(colFill); else DestroyImmediate(colFill); }
             var fillMat = new Material(unlitShader);
             Color redCol = new Color(0.9f, 0.2f, 0.22f, 1f);
             fillMat.SetColor("_BaseColor", redCol);
