@@ -22,6 +22,15 @@ Shader "Survival2D/ComicToonURP"
         _WindStrength ("Wind Strength", Range(0.0, 0.5)) = 0.0
         _WindSpeed ("Wind Speed", Range(0.0, 8.0)) = 2.0
 
+        [Header(Wing Cloth Flutter)]
+        _WingFlutter ("Wing Tip Flutter", Range(0.0, 0.25)) = 0.0
+        _WingFlutterSpeed ("Wing Flutter Speed", Range(0.0, 12.0)) = 5.0
+        _WingFlutterFreq ("Wing Feather Lag", Range(0.0, 24.0)) = 7.0
+        _WingFlutterPhase ("Wing Flutter Phase", Float) = 0.0
+        _WingSpan ("Wing Half Span", Float) = 0.5
+        _WingTipTop ("Wing Flutter Top", Float) = 0.0
+        _WingTipHeight ("Wing Flutter Falloff", Float) = 1.0
+
         [HideInInspector] _Cutoff ("Alpha Cutoff", Range(0.0, 1.0)) = 0.5
         [HideInInspector] _FadeAlpha ("Fade Alpha", Range(0.0, 1.0)) = 1.0
         [HideInInspector] _StencilRef ("Stencil Reference", Float) = 0
@@ -64,6 +73,13 @@ Shader "Survival2D/ComicToonURP"
             half4 _OutlineColor;
             float _WindStrength;
             float _WindSpeed;
+            float _WingFlutter;
+            float _WingFlutterSpeed;
+            float _WingFlutterFreq;
+            float _WingFlutterPhase;
+            float _WingSpan;
+            float _WingTipTop;
+            float _WingTipHeight;
             half _Cutoff;
             half _FadeAlpha;
         CBUFFER_END
@@ -87,6 +103,33 @@ Shader "Survival2D/ComicToonURP"
                 positionWS.x += wave * _WindStrength * swayMask;
                 positionWS.z += wave * (_WindStrength * 0.55) * swayMask;
             }
+        }
+
+        // Loose-cloth flutter for the hero's wings. Object space is used on purpose: the spine sits on
+        // x = 0 and the hanging feathers sit at the bottom of the mesh, so the sway can be pinned at the
+        // hinge and at the upper wing while the lower tips trail. Each feather lags the one before it,
+        // which is what reads as cloth instead of a rigid plate.
+        inline float3 ApplyWingFlutter(float3 positionOS)
+        {
+            if (_WingFlutter > 0.0001)
+            {
+                // Vertical mask: zero at _WingTipTop, full at the bottom edge. Only the hanging tips
+                // move, the upper wing stays rigid.
+                float down = saturate((_WingTipTop - positionOS.y) / max(_WingTipHeight, 0.0001));
+                down = down * down * (3.0 - 2.0 * down);
+
+                float w = saturate(abs(positionOS.x) / max(_WingSpan, 0.0001));
+                float weight = down * (0.40 + 0.60 * w);
+                weight *= weight;
+
+                float phase = _WingFlutterPhase - w * _WingFlutterFreq - down * 2.2;
+                float wave = sin(phase) * 0.70 + sin(phase * 1.87 + 1.2) * 0.30;
+
+                positionOS.y += wave * _WingFlutter * weight;
+                positionOS.z += cos(phase * 0.85 + 0.6) * _WingFlutter * 0.45 * weight;
+                positionOS.x -= wave * _WingFlutter * 0.20 * weight;
+            }
+            return positionOS;
         }
         ENDHLSL
 
@@ -149,7 +192,8 @@ Shader "Survival2D/ComicToonURP"
                 UNITY_SETUP_INSTANCE_ID(input);
                 UNITY_TRANSFER_INSTANCE_ID(input, output);
 
-                float3 positionWS = TransformObjectToWorld(input.positionOS.xyz);
+                float3 positionOS = ApplyWingFlutter(input.positionOS.xyz);
+                float3 positionWS = TransformObjectToWorld(positionOS);
                 ApplyComicWind(positionWS, input.positionOS.y);
                 VertexNormalInputs normInputs = GetVertexNormalInputs(input.normalOS);
 
@@ -295,7 +339,7 @@ Shader "Survival2D/ComicToonURP"
                 UNITY_SETUP_INSTANCE_ID(input);
                 UNITY_TRANSFER_INSTANCE_ID(input, output);
 
-                VertexPositionInputs posInputs = GetVertexPositionInputs(input.positionOS.xyz);
+                VertexPositionInputs posInputs = GetVertexPositionInputs(ApplyWingFlutter(input.positionOS.xyz));
                 VertexNormalInputs normInputs = GetVertexNormalInputs(input.normalOS);
 
                 output.positionCS = posInputs.positionCS;
@@ -371,7 +415,7 @@ Shader "Survival2D/ComicToonURP"
                 UNITY_SETUP_INSTANCE_ID(input);
                 UNITY_TRANSFER_INSTANCE_ID(input, output);
 
-                float3 positionWS = TransformObjectToWorld(input.positionOS.xyz);
+                float3 positionWS = TransformObjectToWorld(ApplyWingFlutter(input.positionOS.xyz));
                 ApplyComicWind(positionWS, input.positionOS.y);
                 float3 nOS = dot(input.smoothNorm, input.smoothNorm) > 0.01 ? input.smoothNorm : input.normalOS;
                 float3 normalWS = normalize(TransformObjectToWorldNormal(nOS));
@@ -438,7 +482,7 @@ Shader "Survival2D/ComicToonURP"
                 UNITY_SETUP_INSTANCE_ID(input);
                 UNITY_TRANSFER_INSTANCE_ID(input, output);
 
-                float3 positionWS = TransformObjectToWorld(input.positionOS.xyz);
+                float3 positionWS = TransformObjectToWorld(ApplyWingFlutter(input.positionOS.xyz));
                 float3 normalWS = TransformObjectToWorldNormal(input.normalOS);
 
                 #if _CASTING_PUNCTUAL_LIGHT_SHADOW
@@ -497,7 +541,7 @@ Shader "Survival2D/ComicToonURP"
                 Varyings output;
                 UNITY_SETUP_INSTANCE_ID(input);
                 UNITY_TRANSFER_INSTANCE_ID(input, output);
-                output.positionCS = TransformObjectToHClip(input.positionOS.xyz);
+                output.positionCS = TransformObjectToHClip(ApplyWingFlutter(input.positionOS.xyz));
                 return output;
             }
 

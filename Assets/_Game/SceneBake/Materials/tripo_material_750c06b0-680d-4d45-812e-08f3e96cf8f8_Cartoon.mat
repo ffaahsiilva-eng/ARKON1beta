@@ -48,9 +48,16 @@ Material:
     - _StencilWriteMask: 1
     - _WindSpeed: 2
     - _WindStrength: 0
+    - _WingFlutter: 0.055
+    - _WingFlutterFreq: 6.5
+    - _WingFlutterPhase: 4.0235925
+    - _WingFlutterSpeed: 5.2
+    - _WingSpan: 0.23345712
+    - _WingTipHeight: 0.45921388
+    - _WingTipTop: -0.039504386
     m_Colors:
     - _BaseColor: {r: 1, g: 1, b: 1, a: 1}
-    - _EmissionColor: {r: 1.8927345, g: 0.26498285, b: 0.085173056, a: 0.94636726}
+    - _EmissionColor: {r: 2.2847104, g: 0.31985945, b: 0.10281197, a: 1.1423552}
     - _OutlineColor: {r: 0.03, g: 0.03, b: 0.05, a: 1}
     - _ShadowColor: {r: 0.36, g: 0.44, b: 0.66, a: 1}
   m_BuildTextureStacks: []

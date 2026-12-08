@@ -25,10 +25,22 @@ namespace Survival2D.Player
         /// <summary>Tiny vertical life on the beat, so the pair does not look like a rigid gate.</summary>
         private const float TiltAngle = 3f;
 
+        private static readonly int WingFlutterPhaseId = Shader.PropertyToID("_WingFlutterPhase");
+        private static readonly int WingFlutterSpeedId = Shader.PropertyToID("_WingFlutterSpeed");
+
         private Transform leftWing;
         private Transform rightWing;
+        private Transform torso;
+        private Transform root;
+        private Quaternion torsoBindRotation = Quaternion.identity;
+        private Quaternion basePivotRotation = Quaternion.identity;
+        private Quaternion bodyLean = Quaternion.identity;
         private Quaternion leftBaseRotation = Quaternion.identity;
         private Quaternion rightBaseRotation = Quaternion.identity;
+
+        private Material[] flutterMaterials = System.Array.Empty<Material>();
+        private float flutterSpeed = 5.2f;
+        private float flutterPhase;
 
         private float flapPhase = Mathf.PI * 0.5f;
         private float currentEased = 1f;
@@ -37,16 +49,52 @@ namespace Survival2D.Player
         /// <summary>
         /// <paramref name="leftWing"/> and <paramref name="rightWing"/> are the two halves, both
         /// parented to the pivot that sits on the spine, with the span along local X.
+        /// <paramref name="torso"/> is the upper spine bone: the pair leans with the body instead of
+        /// standing bolt upright behind a running character.
         /// </summary>
-        public void Initialize(Transform leftWing, Transform rightWing)
+        public void Initialize(Transform leftWing, Transform rightWing, Transform torso = null, Transform root = null)
         {
             if (initialized) return;
             initialized = true;
 
             this.leftWing = leftWing;
             this.rightWing = rightWing;
+            this.torso = torso;
+            this.root = root;
             if (leftWing != null) leftBaseRotation = leftWing.localRotation;
             if (rightWing != null) rightBaseRotation = rightWing.localRotation;
+
+            if (this.torso != null && this.root != null)
+            {
+                torsoBindRotation = Quaternion.Inverse(this.root.rotation) * this.torso.rotation;
+            }
+
+            basePivotRotation = transform.localRotation;
+
+            // The cloth flutter lives in the vertex shader and is fed by this clock, so the feathers
+            // trail the beat instead of running on their own timeline.
+            var mats = new System.Collections.Generic.List<Material>(4);
+            CollectFlutterMaterial(leftWing, mats);
+            CollectFlutterMaterial(rightWing, mats);
+            flutterMaterials = mats.ToArray();
+            if (flutterMaterials.Length > 0)
+            {
+                float speed = flutterMaterials[0].GetFloat(WingFlutterSpeedId);
+                if (speed > 0.01f) flutterSpeed = speed;
+            }
+        }
+
+        private static void CollectFlutterMaterial(Transform wing, System.Collections.Generic.List<Material> into)
+        {
+            if (wing == null) return;
+            foreach (var renderer in wing.GetComponentsInChildren<Renderer>(true))
+            {
+                if (renderer == null) continue;
+                foreach (var mat in renderer.sharedMaterials)
+                {
+                    if (mat != null && mat.HasProperty(WingFlutterPhaseId) && !into.Contains(mat)) into.Add(mat);
+                }
+            }
         }
 
         private void Update()
@@ -67,6 +115,8 @@ namespace Survival2D.Player
 
             CurrentFlapEased = currentEased;
 
+            UpdateBodyLean();
+
             // The pair opens and closes in the horizontal plane: yaw around the spine sweeps the wings
             // back against the body and fans them out to the sides again, staying level with the
             // shoulders. Vertical rotation (lift) is what made them swing up like a pair of arms.
@@ -81,6 +131,37 @@ namespace Survival2D.Player
             {
                 leftWing.localRotation = leftBaseRotation * Quaternion.Euler(0f, -yaw, -tilt);
             }
+
+            // Feathers keep waving while the pair moves, and they lag the beat a little so the tips
+            // read as loose cloth instead of painted-on geometry.
+            if (flutterMaterials.Length > 0)
+            {
+                flutterPhase += Time.deltaTime * flutterSpeed;
+                float phase = flutterPhase - currentEased * 0.9f;
+                for (int i = 0; i < flutterMaterials.Length; i++)
+                {
+                    var mat = flutterMaterials[i];
+                    if (mat != null) mat.SetFloat(WingFlutterPhaseId, phase);
+                }
+            }
+        }
+
+        /// <summary>
+        /// Follows the torso with a fraction of its rotation: running pitches the chest forward, so the
+        /// pair has to lean too or it looks glued to thin air behind the back. Smoothed and capped so a
+        /// hard bend in the animation never throws the wings over the head.
+        /// </summary>
+        private void UpdateBodyLean()
+        {
+            if (torso == null || root == null) return;
+
+            Quaternion torsoLocal = Quaternion.Inverse(root.rotation) * torso.rotation;
+            Quaternion lean = torsoLocal * Quaternion.Inverse(torsoBindRotation);
+            lean = Quaternion.Slerp(Quaternion.identity, lean, 0.45f);
+            lean = Quaternion.RotateTowards(Quaternion.identity, lean, 24f);
+
+            bodyLean = Quaternion.Slerp(bodyLean, lean, Time.deltaTime * 8f);
+            transform.localRotation = basePivotRotation * bodyLean;
         }
     }
 }

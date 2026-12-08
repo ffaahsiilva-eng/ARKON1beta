@@ -33,6 +33,13 @@ namespace Survival2D.Core
         private static readonly int OutlineWidthId = Shader.PropertyToID("_OutlineWidth");
         private static readonly int OutlineColorId = Shader.PropertyToID("_OutlineColor");
 
+        private static readonly int WingFlutterId = Shader.PropertyToID("_WingFlutter");
+        private static readonly int WingFlutterSpeedId = Shader.PropertyToID("_WingFlutterSpeed");
+        private static readonly int WingFlutterFreqId = Shader.PropertyToID("_WingFlutterFreq");
+        private static readonly int WingSpanId = Shader.PropertyToID("_WingSpan");
+        private static readonly int WingTipTopId = Shader.PropertyToID("_WingTipTop");
+        private static readonly int WingTipHeightId = Shader.PropertyToID("_WingTipHeight");
+
         private Shader comicToonShader;
         private Material shadowMat;
         private Material playerCircleMat;
@@ -2029,11 +2036,13 @@ namespace Survival2D.Core
             Bounds wb = MeasureBounds(wingsPrefab);
             bool wingspanAlongZ = wb.size.z >= wb.size.x;
             float span = Mathf.Max(0.2f, Mathf.Max(wb.size.x, wb.size.z));
-            float worldScale = 2.35f / span;
+            float worldScale = 2.15f / span;
 
+            // Tucked against the back: the pair rides on the shoulder blades instead of floating a
+            // hand's width behind the body, which is what made it look detached while running.
             wingsPivot.localScale = Vector3.one * worldScale;
-            wingsPivot.localRotation = Quaternion.Euler(-16f, 0f, 0f);
-            wingsPivot.localPosition = new Vector3(0f, 1.56f, -0.22f);
+            wingsPivot.localRotation = Quaternion.Euler(-14f, 0f, 0f);
+            wingsPivot.localPosition = new Vector3(0f, 1.44f, -0.10f);
 
             GameObject wingsInst = Instantiate(wingsPrefab, wingsPivot, false);
             wingsInst.name = "HeroWingsMesh";
@@ -2055,6 +2064,10 @@ namespace Survival2D.Core
                 if (r != null) r.gameObject.layer = player.layer;
             }
             StylizeHierarchy(wingsPivot.gameObject, colorTint: Color.white, saturation: 1f, outlineWidth: 0.018f, rampSmooth: 0.024f);
+
+            // The halves flap as two panels. The softness has to come from the feathers, so the toon
+            // shader gets a cloth flutter that is pinned on the spine and grows towards the tips.
+            ApplyWingFlutter(wingsPivot);
 
             // The cosmic wing texture already paints red cracks between the feathers; masking them and
             // pushing the emission turns those veins into small embers without touching the rest.
@@ -2079,7 +2092,86 @@ namespace Survival2D.Core
 
             var flap = wingsPivot.GetComponent<Survival2D.Player.HeroWingFlapAnimator>()
                     ?? wingsPivot.gameObject.AddComponent<Survival2D.Player.HeroWingFlapAnimator>();
-            flap.Initialize(leftWing, rightWing);
+            flap.Initialize(leftWing, rightWing, FindTorsoBone(player), player.transform);
+        }
+
+        /// <summary>
+        /// Upper spine of the hero, used so the wings lean with the torso instead of standing bolt
+        /// upright behind a running body.
+        /// </summary>
+        private static Transform FindTorsoBone(GameObject player)
+        {
+            if (player == null) return null;
+
+            var animator = player.GetComponentInChildren<Animator>(true);
+            if (animator != null && animator.isHuman)
+            {
+                Transform chest = animator.GetBoneTransform(HumanBodyBones.Chest);
+                if (chest != null) return chest;
+                Transform spine = animator.GetBoneTransform(HumanBodyBones.Spine);
+                if (spine != null) return spine;
+            }
+
+            Transform fallback = null;
+            foreach (var t in player.GetComponentsInChildren<Transform>(true))
+            {
+                string n = t.name.ToLowerInvariant();
+                if (n.Contains("spine02") || n.Contains("spine2") || n == "chest") return t;
+                if (fallback == null && (n.Contains("spine01") || n.Contains("spine1") || n.Contains("spine"))) fallback = t;
+            }
+            return fallback;
+        }
+
+        /// <summary>
+        /// Enables the shader-side cloth flutter on the wing materials only. The mask is pinned at the
+        /// hinge and at the upper wing, so just the hanging feathers at the bottom tips trail behind the
+        /// flap like loose fabric.
+        /// </summary>
+        public static void ApplyWingFlutter(Transform wingsPivot)
+        {
+            if (wingsPivot == null) return;
+
+            float halfSpan = 0.0001f;
+            float minY = 0f, maxY = 0f;
+            bool first = true;
+            foreach (var filter in wingsPivot.GetComponentsInChildren<MeshFilter>(true))
+            {
+                if (filter == null || filter.sharedMesh == null) continue;
+                Bounds bounds = filter.sharedMesh.bounds;
+                halfSpan = Mathf.Max(halfSpan, bounds.extents.x);
+                if (first)
+                {
+                    minY = bounds.min.y;
+                    maxY = bounds.max.y;
+                    first = false;
+                }
+                else
+                {
+                    minY = Mathf.Min(minY, bounds.min.y);
+                    maxY = Mathf.Max(maxY, bounds.max.y);
+                }
+            }
+
+            // Only the bottom slice of the wing is allowed to move: it starts fading in a bit above the
+            // lowest feathers and reaches full strength at the very tips.
+            float height = Mathf.Max(0.0001f, maxY - minY);
+            float tipTop = minY + height * 0.46f;
+            float tipHeight = height * 0.46f;
+
+            foreach (var wingRenderer in wingsPivot.GetComponentsInChildren<Renderer>(true))
+            {
+                if (wingRenderer == null) continue;
+                foreach (var mat in wingRenderer.sharedMaterials)
+                {
+                    if (mat == null || !mat.HasProperty(WingFlutterId)) continue;
+                    mat.SetFloat(WingSpanId, halfSpan);
+                    mat.SetFloat(WingTipTopId, tipTop);
+                    mat.SetFloat(WingTipHeightId, tipHeight);
+                    mat.SetFloat(WingFlutterId, 0.055f);
+                    mat.SetFloat(WingFlutterSpeedId, 5.2f);
+                    mat.SetFloat(WingFlutterFreqId, 6.5f);
+                }
+            }
         }
 
         /// <summary>

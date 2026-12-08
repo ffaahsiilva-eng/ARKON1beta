@@ -47,7 +47,9 @@ namespace Survival2D.Player
         private static readonly int UnarmedAttackHash = Animator.StringToHash("UnarmedAttack");
         private static readonly int RunStateHash = Animator.StringToHash("Run");
         private static readonly int SafeWalkStateHash = Animator.StringToHash("SafeWalk");
-        private static readonly int IdleStateHash = Animator.StringToHash("CombatIdle");
+        /// <summary>Relaxed plaza idle. CombatIdle uses the out-of-safe idle clip, which leans the body.</summary>
+        private static readonly int IdleStateHash = Animator.StringToHash("Idle");
+        private static readonly int CombatIdleStateHash = Animator.StringToHash("CombatIdle");
         private static readonly int DashHash = Animator.StringToHash("Dash");
         private static readonly int HitHash = Animator.StringToHash("Hit");
         private static readonly int DieHash = Animator.StringToHash("Die");
@@ -266,16 +268,30 @@ namespace Survival2D.Player
                         heroAnimator.CrossFadeInFixedTime(safeTarget, 0.10f, 0);
                     }
                 }
-                else if (inSafe && horizSpeed <= 0.25f && !isDashing && !isBlocking && heroAnimator.HasState(0, IdleStateHash))
+                else if (inSafe && horizSpeed <= 0.25f && !isDashing && !isBlocking)
                 {
-                    // Standing still in the plaza must not keep the flight pose: the Flying clip leans
-                    // the body forward, which is what made the hero look tilted next to the NPCs.
-                    var cur = heroAnimator.GetCurrentAnimatorStateInfo(0);
-                    var nxt = heroAnimator.GetNextAnimatorStateInfo(0);
-                    bool flyingNow = cur.IsName("Flying") || nxt.IsName("Flying");
-                    if (!cur.IsName("CombatIdle") && !nxt.IsName("CombatIdle") && (flyingNow || cur.IsName("Run") || nxt.IsName("Run")))
+                    // Standing still in the plaza must not keep the flight pose or the combat stance:
+                    // both lean the body forward, which is what made the hero look tilted next to the
+                    // NPCs. The plaza uses the relaxed Idle state, with CombatIdle only as a fallback.
+                    int idleTarget = heroAnimator.HasState(0, IdleStateHash) ? IdleStateHash
+                                   : (heroAnimator.HasState(0, CombatIdleStateHash) ? CombatIdleStateHash : 0);
+                    if (idleTarget != 0)
                     {
-                        heroAnimator.CrossFadeInFixedTime(IdleStateHash, 0.14f, 0);
+                        var cur = heroAnimator.GetCurrentAnimatorStateInfo(0);
+                        var nxt = heroAnimator.GetNextAnimatorStateInfo(0);
+                        bool inTransition = heroAnimator.IsInTransition(0);
+                        // Restarting the crossfade while the blend to the idle is already running would
+                        // keep the hero frozen halfway between the flight pose and the idle, which is
+                        // exactly the tilted body that showed up in the plaza. Only fire it once.
+                        bool alreadyIdle = cur.shortNameHash == idleTarget
+                                        || (inTransition && nxt.shortNameHash == idleTarget);
+                        bool leavingBadPose = cur.IsName("Flying") || nxt.IsName("Flying")
+                                           || cur.IsName("Run") || nxt.IsName("Run")
+                                           || cur.IsName("CombatIdle") || nxt.IsName("CombatIdle");
+                        if (!alreadyIdle && leavingBadPose)
+                        {
+                            heroAnimator.CrossFadeInFixedTime(idleTarget, 0.14f, 0);
+                        }
                     }
                 }
             }
