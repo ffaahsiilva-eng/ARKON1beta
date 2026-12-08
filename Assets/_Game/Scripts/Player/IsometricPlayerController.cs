@@ -47,7 +47,7 @@ namespace Survival2D.Player
         private static readonly int UnarmedAttackHash = Animator.StringToHash("UnarmedAttack");
         private static readonly int RunStateHash = Animator.StringToHash("Run");
         private static readonly int SafeWalkStateHash = Animator.StringToHash("SafeWalk");
-        private static readonly int IdleStateHash = Animator.StringToHash("Idle");
+        private static readonly int IdleStateHash = Animator.StringToHash("CombatIdle");
         private static readonly int DashHash = Animator.StringToHash("Dash");
         private static readonly int HitHash = Animator.StringToHash("Hit");
         private static readonly int DieHash = Animator.StringToHash("Die");
@@ -226,25 +226,27 @@ namespace Survival2D.Player
                 bool inSafe = SafeZone.IsInsideSafePlaza(transform.position, -0.15f);
                 hasWingsEquipped = EquipmentManager.Instance != null && EquipmentManager.Instance.HasWingsEquipped();
 
-                // Inside the safe plaza the hero walks like a normal character: the wings are stowed and
-                // the locomotion falls back to the grounded walk instead of the flying cycle.
-                bool wingsActive = hasWingsEquipped && !inSafe;
+                // The wings stay on the hero at all times, the safe plaza included. Only the flight
+                // locomotion is dropped there: the hero walks on the ground like any other character,
+                // with the wing pair still attached and flapping normally.
+                bool wingsActive = hasWingsEquipped;
                 SetWingsVisible(wingsActive);
 
                 heroAnimator.SetBool(InSafeHash, inSafe);
                 heroAnimator.SetBool(HasWeaponHash, Survival2D.UI.ArkonInventoryWindow.IsSwordEquipped);
-                heroAnimator.SetBool(HasWingsHash, wingsActive);
+                heroAnimator.SetBool(HasWingsHash, wingsActive && !inSafe);
                 Vector3 v = rb.linearVelocity;
                 bool isBlocking = playerHealth != null && playerHealth.IsBlocking;
                 HeroWingFlapAnimator.IsBlockingPose = isBlocking;
                 float horizSpeed = (attackMoveLockTimer > 0f || isBlocking) ? 0f : new Vector2(v.x, v.z).magnitude;
                 heroAnimator.SetFloat(SpeedHash, horizSpeed, (attackMoveLockTimer > 0f || isBlocking) ? 0.01f : 0.08f, Time.deltaTime);
 
-                bool isWalking = horizSpeed > 0.25f && !isDashing && !isBlocking && Time.timeScale > 0f && !wingsActive;
+                bool groundedLocomotion = inSafe || !wingsActive;
+                bool isWalking = horizSpeed > 0.25f && !isDashing && !isBlocking && Time.timeScale > 0f && groundedLocomotion;
                 UpdateFootstepSource(safeFootstepSource, isWalking && inSafe);
                 UpdateFootstepSource(wildFootstepSource, isWalking && !inSafe);
 
-                if (wingsActive && !isDashing && !isBlocking && attackMoveLockTimer <= 0f && heroAnimator.HasState(0, FlyingStateHash))
+                if (wingsActive && !inSafe && !isDashing && !isBlocking && attackMoveLockTimer <= 0f && heroAnimator.HasState(0, FlyingStateHash))
                 {
                     var cur = heroAnimator.GetCurrentAnimatorStateInfo(0);
                     var nxt = heroAnimator.GetNextAnimatorStateInfo(0);
@@ -253,13 +255,27 @@ namespace Survival2D.Player
                         heroAnimator.CrossFadeInFixedTime(FlyingStateHash, 0.14f, 0);
                     }
                 }
-                else if (inSafe && horizSpeed > 0.25f && !isDashing && heroAnimator.HasState(0, SafeWalkStateHash))
+                else if (inSafe && horizSpeed > 0.25f && !isDashing)
                 {
+                    int safeTarget = heroAnimator.HasState(0, SafeWalkStateHash) ? SafeWalkStateHash : RunStateHash;
                     var cur = heroAnimator.GetCurrentAnimatorStateInfo(0);
                     var nxt = heroAnimator.GetNextAnimatorStateInfo(0);
-                    if (!cur.IsName("SafeWalk") && !nxt.IsName("SafeWalk"))
+                    if (!cur.IsName("SafeWalk") && !nxt.IsName("SafeWalk") && !cur.IsName("Run") && !nxt.IsName("Run")
+                        && heroAnimator.HasState(0, safeTarget))
                     {
-                        heroAnimator.CrossFadeInFixedTime(SafeWalkStateHash, 0.10f, 0);
+                        heroAnimator.CrossFadeInFixedTime(safeTarget, 0.10f, 0);
+                    }
+                }
+                else if (inSafe && horizSpeed <= 0.25f && !isDashing && !isBlocking && heroAnimator.HasState(0, IdleStateHash))
+                {
+                    // Standing still in the plaza must not keep the flight pose: the Flying clip leans
+                    // the body forward, which is what made the hero look tilted next to the NPCs.
+                    var cur = heroAnimator.GetCurrentAnimatorStateInfo(0);
+                    var nxt = heroAnimator.GetNextAnimatorStateInfo(0);
+                    bool flyingNow = cur.IsName("Flying") || nxt.IsName("Flying");
+                    if (!cur.IsName("CombatIdle") && !nxt.IsName("CombatIdle") && (flyingNow || cur.IsName("Run") || nxt.IsName("Run")))
+                    {
+                        heroAnimator.CrossFadeInFixedTime(IdleStateHash, 0.14f, 0);
                     }
                 }
             }

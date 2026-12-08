@@ -279,31 +279,15 @@ namespace Survival2D.Core
         {
             var scene = UnityEngine.SceneManagement.SceneManager.GetActiveScene();
 
-            // Keep box: the courtyard itself. Everything past the walls is exterior, including the grass
-            // belt; the bridges and gates are exempted by name in PruneOutside so they stay in full.
-            var keep = new Bounds(new Vector3(0f, 0f, 0f), new Vector3(21.4f, 26f, 21.4f));
-            foreach (var t in FindObjectsByType<Transform>(FindObjectsSortMode.None))
-            {
-                if (t == null) continue;
-                string n = t.name;
-                if (!n.Contains("Muro")) continue;
+            // Keep box: the whole city, from the central plaza out to the four gates. Everything past the
+            // gates is wilderness and goes away; the gates and bridges are exempted by name in
+            // PruneOutside so the world visibly ends at the bridge tips.
+            float cityHalf = SafeZone.CityGateHalfExtent + 1.5f;
+            var keep = new Bounds(new Vector3(0f, 0f, 0f), new Vector3(cityHalf * 2f, 30f, cityHalf * 2f));
 
-                foreach (var r in t.GetComponentsInChildren<Renderer>(false))
-                {
-                    if (r == null) continue;
-
-                    // The map also has a low outer wall far away; including it would grow the keep box
-                    // over the whole map and nothing would ever count as exterior.
-                    Vector3 c = r.bounds.center;
-                    if (Mathf.Abs(c.x) > 16f || Mathf.Abs(c.z) > 16f) continue;
-
-                    keep.Encapsulate(r.bounds);
-                }
-            }
-
-            // The open-map ground plane covers the whole map, so it cannot be trimmed by bounds - drop it.
-            // The plaza has its own elevated floor mesh and the bridges have their own decks.
-            string[] exteriorGround = { "Ground", "DungeonFloor", "ArenaFloor", "VillageMeadow", "BackdropBase", "VillageLake_Root", "VillageLake", "MapaBosque_Root", "MapaBosque" };
+            // The map's own backdrop ground (110x110) is what made the wilderness visible, so it goes.
+            // VillageMeadow stays: it is the city floor the grass, lamps and paths sit on.
+            string[] exteriorGround = { "Ground", "DungeonFloor", "ArenaFloor", "BackdropBase", "VillageLake_Root", "VillageLake", "MapaBosque_Root", "MapaBosque" };
             for (int i = 0; i < exteriorGround.Length; i++)
             {
                 GameObject go = GameObject.Find(exteriorGround[i]);
@@ -2059,20 +2043,27 @@ namespace Survival2D.Core
             wingsInst.transform.localPosition = -rotatedCenter;
 
             foreach (var col in wingsInst.GetComponentsInChildren<Collider>(true)) Destroy(col);
-            foreach (var r in wingsInst.GetComponentsInChildren<Renderer>(true))
+
+            // A wing beat opens and closes the pair: each half has to rotate around its own hinge on
+            // the spine. Keeping the pair as one rigid mesh can only pitch it forward/back over the
+            // shoulders. The split shares the seam line, so the two halves stay joined at the back.
+            Transform leftWing, rightWing;
+            SplitWingPair(wingsInst, wingsPivot, out leftWing, out rightWing);
+
+            foreach (var r in wingsPivot.GetComponentsInChildren<Renderer>(true))
             {
                 if (r != null) r.gameObject.layer = player.layer;
             }
-            StylizeHierarchy(wingsInst, colorTint: Color.white, saturation: 1f, outlineWidth: 0.018f, rampSmooth: 0.024f);
+            StylizeHierarchy(wingsPivot.gameObject, colorTint: Color.white, saturation: 1f, outlineWidth: 0.018f, rampSmooth: 0.024f);
 
             // The cosmic wing texture already paints red cracks between the feathers; masking them and
             // pushing the emission turns those veins into small embers without touching the rest.
             // Thresholds are strict on purpose: anything looser catches the dark maroon body of the
             // feathers and the whole wing blows out into a flat glow.
             var emberColor = new Color(2.0f, 0.28f, 0.09f, 1f);
-            EmissiveMask.ApplyToHierarchy(wingsInst, emberColor, 0.94f, 0.045f, 0.72f, 0.50f, 1.8f);
+            EmissiveMask.ApplyToHierarchy(wingsPivot.gameObject, emberColor, 0.94f, 0.045f, 0.72f, 0.50f, 1.8f);
             var emberMats = new System.Collections.Generic.List<Material>();
-            foreach (var emberRenderer in wingsInst.GetComponentsInChildren<Renderer>(true))
+            foreach (var emberRenderer in wingsPivot.GetComponentsInChildren<Renderer>(true))
             {
                 if (emberRenderer == null) continue;
                 foreach (var mat in emberRenderer.sharedMaterials)
@@ -2082,17 +2073,197 @@ namespace Survival2D.Core
             }
             if (emberMats.Count > 0)
             {
-                var flicker = wingsInst.AddComponent<Survival2D.Core.EmberFlicker>();
+                var flicker = wingsPivot.gameObject.AddComponent<Survival2D.Core.EmberFlicker>();
                 flicker.Initialize(emberMats.ToArray(), emberColor, 4.2f, 0.28f);
             }
 
-            Animator anim = player.GetComponentInChildren<Animator>();
-            Transform leftShoulder = anim != null && anim.isHuman ? anim.GetBoneTransform(HumanBodyBones.LeftUpperArm) : null;
-            Transform rightShoulder = anim != null && anim.isHuman ? anim.GetBoneTransform(HumanBodyBones.RightUpperArm) : null;
-
             var flap = wingsPivot.GetComponent<Survival2D.Player.HeroWingFlapAnimator>()
                     ?? wingsPivot.gameObject.AddComponent<Survival2D.Player.HeroWingFlapAnimator>();
-            flap.Initialize(wingspanAlongZ, player.transform, leftShoulder, rightShoulder);
+            flap.Initialize(leftWing, rightWing);
+        }
+
+        /// <summary>
+        /// Replaces the single wing mesh with two halves that meet exactly at the spine. Both halves
+        /// keep the original vertices in the pivot's own space, so rotating a half spins it around the
+        /// seam line and the pair never separates at the back.
+        /// </summary>
+        public static void SplitWingPair(GameObject wingsInst, Transform wingsPivot,
+            out Transform leftWing, out Transform rightWing)
+        {
+            leftWing = null;
+            rightWing = null;
+
+            if (wingsInst == null) return;
+
+            var sourceFilter = wingsInst.GetComponentInChildren<MeshFilter>(true);
+            var sourceRenderer = sourceFilter != null ? sourceFilter.GetComponent<MeshRenderer>() : null;
+            Mesh source = sourceFilter != null ? sourceFilter.sharedMesh : null;
+
+            if (source == null || sourceRenderer == null)
+            {
+                // Unknown mesh layout: keep the pair whole (it still flaps, just not split).
+                rightWing = wingsInst.transform;
+                return;
+            }
+
+            Quaternion rotation = wingsInst.transform.localRotation;
+            Vector3 offset = wingsInst.transform.localPosition;
+            Vector3 scale = wingsInst.transform.localScale;
+            Material[] materials = sourceRenderer.sharedMaterials;
+            int layer = sourceRenderer.gameObject.layer;
+
+            leftWing = BuildWingHalf(source, rotation, offset, scale, false, materials, layer, wingsPivot, "HeroWingLeft",
+                sourceRenderer.shadowCastingMode, sourceRenderer.receiveShadows);
+            rightWing = BuildWingHalf(source, rotation, offset, scale, true, materials, layer, wingsPivot, "HeroWingRight",
+                sourceRenderer.shadowCastingMode, sourceRenderer.receiveShadows);
+
+            if (leftWing == null || rightWing == null)
+            {
+                // Could not build one of the halves - fall back to the whole mesh rather than an
+                // invisible wing.
+                if (leftWing != null) Destroy(leftWing.gameObject);
+                if (rightWing != null) Destroy(rightWing.gameObject);
+                leftWing = null;
+                rightWing = wingsInst.transform;
+                return;
+            }
+
+            if (Application.isPlaying) Destroy(wingsInst);
+            else DestroyImmediate(wingsInst);
+        }
+
+        private static Transform BuildWingHalf(Mesh source, Quaternion rotation, Vector3 offset, Vector3 scale,
+            bool positiveSide, Material[] materials, int layer, Transform parent, string name,
+            ShadowCastingMode shadowMode, bool receiveShadows)
+        {
+            Vector3[] vertices = source.vertices;
+            if (vertices == null || vertices.Length == 0) return null;
+
+            int count = vertices.Length;
+            var positions = new Vector3[count];
+            for (int i = 0; i < count; i++)
+            {
+                positions[i] = rotation * Vector3.Scale(vertices[i], scale) + offset;
+            }
+
+            int subMeshCount = Mathf.Max(1, source.subMeshCount);
+            var keptTriangles = new List<int>[subMeshCount];
+            bool any = false;
+
+            for (int s = 0; s < subMeshCount; s++)
+            {
+                int[] triangles = source.GetTriangles(s);
+                var keep = new List<int>(triangles.Length);
+                for (int t = 0; t + 2 < triangles.Length; t += 3)
+                {
+                    float averageX = (positions[triangles[t]].x + positions[triangles[t + 1]].x + positions[triangles[t + 2]].x) / 3f;
+                    if ((averageX >= 0f) == positiveSide)
+                    {
+                        keep.Add(triangles[t]);
+                        keep.Add(triangles[t + 1]);
+                        keep.Add(triangles[t + 2]);
+                        any = true;
+                    }
+                }
+                keptTriangles[s] = keep;
+            }
+
+            if (!any) return null;
+
+            var remap = new int[count];
+            for (int i = 0; i < count; i++) remap[i] = -1;
+
+            var outVertices = new List<Vector3>(count / 2);
+            for (int s = 0; s < subMeshCount; s++)
+            {
+                var keep = keptTriangles[s];
+                for (int i = 0; i < keep.Count; i++)
+                {
+                    int index = keep[i];
+                    if (remap[index] >= 0) continue;
+                    remap[index] = outVertices.Count;
+                    outVertices.Add(positions[index]);
+                }
+            }
+
+            var mesh = new Mesh { name = source.name + (positiveSide ? "_Right" : "_Left") };
+            if (outVertices.Count > 65000) mesh.indexFormat = UnityEngine.Rendering.IndexFormat.UInt32;
+            mesh.SetVertices(outVertices);
+
+            Vector3[] normals = source.normals;
+            if (normals != null && normals.Length == count)
+            {
+                var outNormals = new Vector3[outVertices.Count];
+                for (int i = 0; i < count; i++)
+                {
+                    if (remap[i] >= 0) outNormals[remap[i]] = rotation * normals[i];
+                }
+                mesh.SetNormals(outNormals);
+            }
+
+            Vector4[] tangents = source.tangents;
+            if (tangents != null && tangents.Length == count)
+            {
+                var outTangents = new Vector4[outVertices.Count];
+                for (int i = 0; i < count; i++)
+                {
+                    if (remap[i] < 0) continue;
+                    Vector3 dir = rotation * new Vector3(tangents[i].x, tangents[i].y, tangents[i].z);
+                    outTangents[remap[i]] = new Vector4(dir.x, dir.y, dir.z, tangents[i].w);
+                }
+                mesh.SetTangents(outTangents);
+            }
+
+            Vector2[] uv = source.uv;
+            if (uv != null && uv.Length == count)
+            {
+                var outUv = new Vector2[outVertices.Count];
+                for (int i = 0; i < count; i++)
+                {
+                    if (remap[i] >= 0) outUv[remap[i]] = uv[i];
+                }
+                mesh.SetUVs(0, outUv);
+            }
+
+            Color[] colors = source.colors;
+            if (colors != null && colors.Length == count)
+            {
+                var outColors = new Color[outVertices.Count];
+                for (int i = 0; i < count; i++)
+                {
+                    if (remap[i] >= 0) outColors[remap[i]] = colors[i];
+                }
+                mesh.SetColors(outColors);
+            }
+
+            mesh.subMeshCount = subMeshCount;
+            for (int s = 0; s < subMeshCount; s++)
+            {
+                var keep = keptTriangles[s];
+                var remapped = new int[keep.Count];
+                for (int i = 0; i < keep.Count; i++) remapped[i] = remap[keep[i]];
+                mesh.SetTriangles(remapped, s, false);
+            }
+
+            if (normals == null || normals.Length != count) mesh.RecalculateNormals();
+            mesh.RecalculateBounds();
+
+            var go = new GameObject(name);
+            go.layer = layer;
+            go.transform.SetParent(parent, false);
+            go.transform.localPosition = Vector3.zero;
+            go.transform.localRotation = Quaternion.identity;
+            go.transform.localScale = Vector3.one;
+
+            var filter = go.AddComponent<MeshFilter>();
+            filter.sharedMesh = mesh;
+
+            var renderer = go.AddComponent<MeshRenderer>();
+            renderer.sharedMaterials = materials;
+            renderer.shadowCastingMode = shadowMode;
+            renderer.receiveShadows = receiveShadows;
+
+            return go.transform;
         }
 
         private void ApplyVibrantPlayerCartoonParams(GameObject player)
@@ -2112,9 +2283,6 @@ namespace Survival2D.Core
                     mat.SetColor(ShadowColorId, new Color(0.28f, 0.22f, 0.34f, 1f));
                     mat.SetFloat(RampThresholdId, 0.34f);
                     mat.SetFloat(SpecStrengthId, 0.26f);
-
-                    // Pumpkin knight: the eye is the one saturated orange patch in the character atlas.
-                    EmissiveMask.Apply(mat, new Color(3.2f, 0.95f, 0.10f, 1f), 0.035f, 0.115f, 0.55f, 0.45f, 2.4f);
                 }
             }
         }

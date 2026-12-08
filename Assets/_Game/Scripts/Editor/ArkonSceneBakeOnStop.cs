@@ -40,6 +40,30 @@ namespace ARKON.Tools
         static ArkonSceneBakeOnStop()
         {
             EditorApplication.playModeStateChanged += OnPlayModeChanged;
+            EditorApplication.delayCall += EnsureSnapshotOnLoad;
+        }
+
+        /// <summary>
+        /// The stopped-game snapshot is the only thing that makes the saved scene look like the game -
+        /// the scene's own roots are assembled at runtime and are empty in edit mode. Unity reopens the
+        /// scene on every domain reload, so without this the Game view went back to an empty white
+        /// rectangle after the first script compile. Re-apply the bake whenever the scene opens without it.
+        /// </summary>
+        private static void EnsureSnapshotOnLoad()
+        {
+            if (!Enabled) return;
+            if (EditorApplication.isPlayingOrWillChangePlaymode || EditorApplication.isCompiling) return;
+
+            var scene = EditorSceneManager.GetActiveScene();
+            if (scene.path != ScenePath) return;
+
+            foreach (var root in scene.GetRootGameObjects())
+            {
+                if (root != null && root.name == SnapshotRootName) return;
+            }
+
+            if (AssetDatabase.LoadAssetAtPath<GameObject>(BakePrefabPath) == null) return;
+            ApplyBakeToScene();
         }
 
         private static bool Enabled
@@ -144,6 +168,7 @@ namespace ARKON.Tools
             // saves them as null references, which is why the stopped scene used to render magenta.
             // Everything that is not a real asset gets copied into Assets/_Game/SceneBake first.
             int materials = PersistRuntimeMaterials(holder);
+            int meshes = PersistRuntimeMeshes(holder);
             int scripts = StripMissingScripts(holder);
 
             try
@@ -176,6 +201,7 @@ namespace ARKON.Tools
 
         private const string MaterialFolder = BakeFolder + "/Materials";
         private const string TextureFolder = BakeFolder + "/Textures";
+        private const string MeshFolder = BakeFolder + "/Meshes";
 
         /// <summary>
         /// Copies every material (and its in-memory textures) that play mode created into real assets,
@@ -202,7 +228,8 @@ namespace ARKON.Tools
                     if (!converted.TryGetValue(mat, out Material asset))
                     {
                         // Reuse the asset from a previous bake when the name matches, otherwise every stop
-                        // would pile up a fresh copy of the same material.
+                        // would pile up a fresh copy of the same material. The reused asset is refreshed
+                        // from the live material, so a look that changed between bakes cannot go stale.
                         string path = MaterialFolder + "/" + SanitizeFileName(mat.name) + ".mat";
                         asset = AssetDatabase.LoadAssetAtPath<Material>(path);
                         if (asset == null)
@@ -212,6 +239,12 @@ namespace ARKON.Tools
                             AssetDatabase.CreateAsset(asset, path);
                             count++;
                         }
+                        else
+                        {
+                            if (asset.shader != mat.shader) asset.shader = mat.shader;
+                            asset.CopyPropertiesFromMaterial(mat);
+                            PersistTextures(asset);
+                        }
                         converted[mat] = asset;
                     }
 
@@ -220,6 +253,46 @@ namespace ARKON.Tools
                 }
 
                 if (dirty) renderer.sharedMaterials = mats;
+            }
+
+            if (count > 0)
+            {
+                AssetDatabase.SaveAssets();
+                AssetDatabase.Refresh();
+            }
+            return count;
+        }
+
+        /// <summary>
+        /// Play mode builds some meshes on the fly (the two wing halves are cut from the wing mesh at
+        /// runtime). A prefab that points at those saves them as null, which is why the stopped scene
+        /// lost the wings. Copy every non-asset mesh into the bake folder and point the filter at it.
+        /// </summary>
+        private static int PersistRuntimeMeshes(GameObject holder)
+        {
+            EnsureAssetFolder(MeshFolder);
+            int count = 0;
+
+            foreach (var filter in holder.GetComponentsInChildren<MeshFilter>(true))
+            {
+                if (filter == null) continue;
+
+                Mesh mesh = filter.sharedMesh;
+                if (mesh == null || AssetDatabase.Contains(mesh)) continue;
+
+                string path = MeshFolder + "/" + SanitizeFileName(mesh.name) + ".asset";
+                var existing = AssetDatabase.LoadAssetAtPath<Mesh>(path);
+                if (existing != null)
+                {
+                    filter.sharedMesh = existing;
+                    continue;
+                }
+
+                Mesh copy = UnityEngine.Object.Instantiate(mesh);
+                copy.name = mesh.name;
+                AssetDatabase.CreateAsset(copy, path);
+                filter.sharedMesh = copy;
+                count++;
             }
 
             if (count > 0)
@@ -331,12 +404,52 @@ namespace ARKON.Tools
 
             var instance = (GameObject)PrefabUtility.InstantiatePrefab(prefab, scene);
             instance.name = SnapshotRootName;
+            ActivateSnapshotCamera(instance);
 
             EditorSceneManager.MarkSceneDirty(scene);
             EditorSceneManager.SaveScene(scene);
             AssetDatabase.Refresh();
 
             Debug.Log("[ArkonSceneBake] cena atualizada com o jogo parado. Objetos: " + instance.transform.childCount);
+        }
+
+        /// <summary>
+        /// The capture happens while play mode is shutting down, so the baked camera usually comes back
+        /// disabled - Camera.Render() still works for the preview image, but an editor Game view with no
+        /// enabled camera is just a blank white rectangle. Turn the snapshot cameras on, make them the
+        /// top-most ones and give them the game's dark clear so the stopped scene is what you see.
+        /// </summary>
+        private static void ActivateSnapshotCamera(GameObject snapshot)
+        {
+            if (snapshot == null) return;
+
+            var cameras = snapshot.GetComponentsInChildren<Camera>(true);
+            if (cameras.Length == 0) return;
+
+            Camera main = null;
+            for (int i = 0; i < cameras.Length; i++)
+            {
+                if (cameras[i] != null && cameras[i].CompareTag("MainCamera")) { main = cameras[i]; break; }
+            }
+            if (main == null) main = cameras[0];
+
+            // Only the game camera may render. The icon studio (sword, shield, wings, potions) keeps
+            // half a dozen cameras that were enabled during play - if any of them renders last, the Game
+            // view shows its empty showcase, which is exactly the blank white rectangle.
+            for (int i = 0; i < cameras.Length; i++)
+            {
+                Camera cam = cameras[i];
+                if (cam == null) continue;
+                cam.enabled = cam == main;
+            }
+
+            if (main == null) return;
+            main.enabled = true;
+            main.targetTexture = null;
+            main.cullingMask = ~0;
+            main.clearFlags = CameraClearFlags.SolidColor;
+            main.backgroundColor = new Color(0.008f, 0.009f, 0.014f, 1f);
+            main.depth = 20f;
         }
 
         /// <summary>Removes the snapshot and re-enables everything the scene had before the bake.</summary>

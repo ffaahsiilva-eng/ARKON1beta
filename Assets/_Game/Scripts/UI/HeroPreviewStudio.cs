@@ -657,7 +657,10 @@ namespace Survival2D.UI
         {
             if (wingsCam == null) return;
 
-            GameObject wingsPrefab = Survival2D.Core.ArkonModels.Load("CosmicWings3D");
+            // The hero wears the AsasInicial pair. The icon used to ask for "CosmicWings3D", which does
+            // not exist in the project, so the ASA slot stayed empty. Build the icon from the same pair
+            // the character uses and give it the same toon + ember look.
+            GameObject wingsPrefab = Survival2D.Core.ArkonModels.Load("AsasInicial");
             if (wingsPrefab == null) return;
 
             if (wingsShowcase != null) Destroy(wingsShowcase.gameObject);
@@ -669,35 +672,118 @@ namespace Survival2D.UI
 
             var wLightGo = new GameObject("WingsKeyLight");
             wLightGo.transform.SetParent(wingsShowcase, false);
-            wLightGo.transform.localPosition = new Vector3(0.6f, 1.2f, 2.4f);
+            wLightGo.transform.localPosition = new Vector3(0.9f, 1.4f, 2.4f);
             var wLight = wLightGo.AddComponent<Light>();
             wLight.type = LightType.Point;
-            wLight.range = 10f;
-            wLight.intensity = 12f;
+            wLight.range = 12f;
+            wLight.intensity = 8f;
             wLight.color = new Color(1f, 0.95f, 0.88f);
+
+            // A cool rim from behind separates the near-black cosmic feathers from the dark slot.
+            var rimGo = new GameObject("WingsRimLight");
+            rimGo.transform.SetParent(wingsShowcase, false);
+            rimGo.transform.localPosition = new Vector3(-1.1f, 1.1f, -1.9f);
+            var rim = rimGo.AddComponent<Light>();
+            rim.type = LightType.Point;
+            rim.range = 12f;
+            rim.intensity = 9f;
+            rim.color = new Color(0.50f, 0.62f, 1f);
 
             wingsIconClone = Instantiate(wingsPrefab, wingsShowcase);
             wingsIconClone.SetActive(true);
             wingsIconClone.transform.localPosition = Vector3.zero;
             wingsIconClone.transform.localScale = Vector3.one;
+
+            // The GLB comes in its own units and may span along Z. Normalise it to roughly the size the
+            // hero wears and turn the pair broadside to the icon camera, exactly like the character
+            // attachment does - otherwise the icon shows the wings edge-on (a thin, invisible sliver).
+            Bounds rawBounds = MeasureBounds(wingsIconClone);
+            float rawSpan = Mathf.Max(rawBounds.size.x, Mathf.Max(rawBounds.size.y, rawBounds.size.z));
+            if (rawSpan > 0.01f)
+            {
+                wingsIconClone.transform.localScale = Vector3.one * (2.3f / rawSpan);
+            }
+            if (rawBounds.size.z >= rawBounds.size.x)
+            {
+                wingsIconClone.transform.localRotation = Quaternion.Euler(0f, 90f, 0f);
+            }
+
             PrepareIconClone(wingsIconClone);
 
-            Survival2D.Player.CosmicWingsVisual.Apply(wingsIconClone);
+            // Same ember veins the hero has: mask painted from the wing texture, so only the red cracks
+            // glow. The icon gets a little more boost because it is rendered tiny and unlit otherwise.
+            var emberColor = new Color(2.0f, 0.28f, 0.09f, 1f);
+            foreach (var wingRenderer in wingsIconClone.GetComponentsInChildren<Renderer>(true))
+            {
+                if (wingRenderer == null) continue;
+
+                var mats = wingRenderer.sharedMaterials;
+                for (int m = 0; m < mats.Length; m++)
+                {
+                    if (mats[m] == null) continue;
+
+                    Material toon = BuildWingsIconMaterial(mats[m]);
+                    if (toon == null) continue;
+
+                    Survival2D.Core.EmissiveMask.Apply(toon, emberColor, 0.94f, 0.045f, 0.72f, 0.50f, 2.4f);
+                    mats[m] = toon;
+                }
+                wingRenderer.sharedMaterials = mats;
+            }
 
             // A wing pair is symmetric, so its own orientation is already the display pose; a slight
             // yaw keeps it from looking pasted flat.
-            wingsBaseLocalRot = Quaternion.Euler(0f, 12f, 0f);
+            Quaternion iconOrientation = wingsIconClone.transform.localRotation;
+            wingsBaseLocalRot = iconOrientation * Quaternion.Euler(0f, 12f, 0f);
             wingsIconClone.transform.localRotation = wingsBaseLocalRot;
 
             Bounds wb = MeasureBounds(wingsIconClone);
             wingsCenterWorld = wb.center;
-            float halfExtent = Mathf.Max(0.22f, Mathf.Max(wb.extents.x, wb.extents.y));
-            float dist = (halfExtent * 1.15f) / Mathf.Tan(wingsCam.fieldOfView * 0.5f * Mathf.Deg2Rad);
+            FitIconCamera(wingsCam, wb);
 
-            wingsCam.transform.position = wb.center + new Vector3(0f, 0f, dist);
-            wingsCam.transform.LookAt(wb.center);
             wingsCam.Render();
             if (WingsStaticTexture != null) Graphics.CopyTexture(WingsTexture, WingsStaticTexture);
+        }
+
+        /// <summary>
+        /// Toon version of a wing material for the inventory icon. The hero gets this conversion from
+        /// CartoonStyleApplier at spawn; the icon is built from the raw prefab, so it has to ask for the
+        /// same shader itself. Values are lifted a bit so the near-black feathers still read at 256px.
+        /// </summary>
+        private static Material BuildWingsIconMaterial(Material src)
+        {
+            Shader toon = Shader.Find("Survival2D/ComicToonURP");
+            if (toon == null || src == null) return null;
+
+            var mat = new Material(toon) { name = src.name + "_WingIcon" };
+
+            Texture tex = src.HasProperty("_BaseMap") ? src.GetTexture("_BaseMap") : null;
+            if (tex == null && src.HasProperty("_MainTex")) tex = src.GetTexture("_MainTex");
+            // The wings come straight out of the glTF importer, which keeps the albedo in
+            // "baseColorTexture" instead of _BaseMap. Missing this is what made the icon render as a
+            // flat white silhouette of a wing instead of the crimson cosmic feathers.
+            if (tex == null && src.HasProperty("baseColorTexture")) tex = src.GetTexture("baseColorTexture");
+            if (tex == null) tex = src.mainTexture;
+            if (tex != null) mat.SetTexture("_BaseMap", tex);
+            Debug.Log("[WingsIcon] origem=" + src.name + " tex=" + (tex != null ? tex.name : "NULA"));
+
+            Color baseColor = new Color(1.0f, 1.0f, 1.05f, 1f);
+            if (src.HasProperty("baseColorFactor")) baseColor *= src.GetColor("baseColorFactor");
+            else if (src.HasProperty("_BaseColor")) baseColor *= src.GetColor("_BaseColor");
+            else if (src.HasProperty("_Color")) baseColor *= src.GetColor("_Color");
+            baseColor.a = 1f;
+            mat.SetColor("_BaseColor", baseColor);
+            mat.SetColor("_ShadowColor", new Color(0.42f, 0.40f, 0.62f, 1f));
+            mat.SetFloat("_RampThreshold", 0.32f);
+            mat.SetFloat("_RampSmooth", 0.16f);
+            mat.SetFloat("_SpecStrength", 0.40f);
+            mat.SetFloat("_ColorLift", 0.12f);
+            mat.SetFloat("_Saturation", 1.20f);
+            mat.SetFloat("_OutlineWidth", 0.012f);
+            mat.SetColor("_OutlineColor", new Color(0.03f, 0.02f, 0.03f, 1f));
+            mat.EnableKeyword("_EMISSION");
+            mat.SetShaderPassEnabled("SRPDefaultUnlit", true);
+            return mat;
         }
 
         private void BuildElixirIconSnapshot()

@@ -3,12 +3,13 @@
 namespace Survival2D.Player
 {
     /// <summary>
-    /// Flaps the wing pair as one piece around the point where it meets the back.
+    /// Opens and closes the wing pair around the spine, the way a bird beats its wings.
     ///
-    /// The old version cut the mesh into left/right halves and rotated each one around a different
-    /// hinge, which tore the wings apart at the spine (the "opening in the middle" look). A real wing
-    /// pair bends continuously at the back, so the whole assembly now hinges at the attach point and
-    /// only the pitch/roll changes: the seam never separates.
+    /// The wings are two halves that share the hinge line at the back: each half rotates around the
+    /// character's forward axis, one clockwise and the other counter-clockwise, so both tips rise and
+    /// fall together. The pivot sits exactly on the seam, which is what keeps the pair from tearing
+    /// apart at the spine (rotating the whole pair around that line, or pitching it forward, only made
+    /// the wings swing back and forth over the shoulders).
     /// </summary>
     public class HeroWingFlapAnimator : MonoBehaviour
     {
@@ -17,29 +18,40 @@ namespace Survival2D.Player
         public static bool IsMovingForward { get; set; }
 
         private const float FlapSpeed = 2.4f;
-        private const float OpenLift = 18f;
-        private const float ClosedLift = -5f;
-        private const float IdleRoll = 2.5f;
+        /// <summary>Wings swept back against the body: closed.</summary>
+        private const float ClosedYaw = 60f;
+        /// <summary>Wings fanned out to the sides: open. Kept horizontal, no lifting.</summary>
+        private const float OpenYaw = 0f;
+        /// <summary>Tiny vertical life on the beat, so the pair does not look like a rigid gate.</summary>
+        private const float TiltAngle = 3f;
+
+        private Transform leftWing;
+        private Transform rightWing;
+        private Quaternion leftBaseRotation = Quaternion.identity;
+        private Quaternion rightBaseRotation = Quaternion.identity;
 
         private float flapPhase = Mathf.PI * 0.5f;
         private float currentEased = 1f;
-        private Quaternion baseLocalRotation;
-        private Vector3 baseLocalPosition;
-        private Vector3 baseLocalScale;
         private bool initialized;
 
-        public void Initialize(bool wingspanAlongZ, Transform playerRoot = null, Transform leftShoulder = null, Transform rightShoulder = null)
+        /// <summary>
+        /// <paramref name="leftWing"/> and <paramref name="rightWing"/> are the two halves, both
+        /// parented to the pivot that sits on the spine, with the span along local X.
+        /// </summary>
+        public void Initialize(Transform leftWing, Transform rightWing)
         {
             if (initialized) return;
             initialized = true;
-            baseLocalRotation = transform.localRotation;
-            baseLocalPosition = transform.localPosition;
-            baseLocalScale = transform.localScale;
+
+            this.leftWing = leftWing;
+            this.rightWing = rightWing;
+            if (leftWing != null) leftBaseRotation = leftWing.localRotation;
+            if (rightWing != null) rightBaseRotation = rightWing.localRotation;
         }
 
         private void Update()
         {
-            if (!initialized) return;
+            if (!initialized || (leftWing == null && rightWing == null)) return;
 
             if (IsBlockingPose)
             {
@@ -55,21 +67,20 @@ namespace Survival2D.Player
 
             CurrentFlapEased = currentEased;
 
-            // MuOnline-style wing beat: the pair rises and falls smoothly around the back pivot, like a
-            // single pair of feathered wings. No yaw, so the two wings never separate at the spine.
-            float lift = Mathf.Lerp(ClosedLift, OpenLift, currentEased);
-            float roll = Mathf.Sin(flapPhase * 0.5f) * IdleRoll;
+            // The pair opens and closes in the horizontal plane: yaw around the spine sweeps the wings
+            // back against the body and fans them out to the sides again, staying level with the
+            // shoulders. Vertical rotation (lift) is what made them swing up like a pair of arms.
+            float yaw = Mathf.Lerp(ClosedYaw, OpenYaw, currentEased);
+            float tilt = (currentEased - 0.5f) * 2f * TiltAngle;
 
-            Quaternion flap = Quaternion.Euler(-lift, 0f, roll);
-            transform.localRotation = baseLocalRotation * flap;
-
-            // Slight breathing on the vertical scale sells the membrane stretch on the downstroke.
-            float breathe = 1f + (currentEased - 0.5f) * 0.04f;
-            transform.localScale = new Vector3(baseLocalScale.x, baseLocalScale.y * breathe, baseLocalScale.z);
-
-            Vector3 position = baseLocalPosition;
-            position.z += (IsMovingForward ? 0.03f : -0.02f) * currentEased;
-            transform.localPosition = position;
+            if (rightWing != null)
+            {
+                rightWing.localRotation = rightBaseRotation * Quaternion.Euler(0f, yaw, tilt);
+            }
+            if (leftWing != null)
+            {
+                leftWing.localRotation = leftBaseRotation * Quaternion.Euler(0f, -yaw, -tilt);
+            }
         }
     }
 }
