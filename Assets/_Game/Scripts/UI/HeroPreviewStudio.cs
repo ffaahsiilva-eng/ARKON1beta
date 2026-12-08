@@ -361,11 +361,11 @@ namespace Survival2D.UI
             foreach (var col in heroClone.GetComponentsInChildren<Collider>(true)) Destroy(col);
             foreach (var rb in heroClone.GetComponentsInChildren<Rigidbody>(true)) Destroy(rb);
 
-            Bounds b = CalculateBounds(heroClone);
+            Bounds b = MeasureBounds(heroClone);
             if (b.size.x < b.size.z)
             {
                 heroClone.transform.localRotation = Quaternion.Euler(0f, 90f, 0f);
-                b = CalculateBounds(heroClone);
+                b = MeasureBounds(heroClone);
             }
             float h = Mathf.Max(0.1f, b.size.y);
             float scale = 2.15f / h;
@@ -425,7 +425,7 @@ namespace Survival2D.UI
         {
             if (heroClone == null || heroCam == null) return;
 
-            Bounds b = CalculateBounds(heroClone);
+            Bounds b = MeasureBounds(heroClone);
             float footY = b.min.y;
             float headY = b.max.y;
 
@@ -483,39 +483,129 @@ namespace Survival2D.UI
 
             var sLightGo = new GameObject("SwordKeyLight");
             sLightGo.transform.SetParent(swordShowcase, false);
-            sLightGo.transform.localPosition = new Vector3(0.6f, 1.2f, 2.4f);
+            sLightGo.transform.localPosition = new Vector3(0.8f, 1.4f, 3.0f);
             var sLight = sLightGo.AddComponent<Light>();
             sLight.type = LightType.Point;
-            sLight.range = 10f;
-            sLight.intensity = 12f;
+            sLight.range = 12f;
+            sLight.intensity = 8f;
             sLight.color = new Color(1f, 0.95f, 0.88f);
 
             var swordMesh = heroSwordPivot.Find("HeroSwordMesh");
-            GameObject src = swordMesh != null ? swordMesh.gameObject : heroSwordPivot.gameObject;
+            GameObject src = swordMesh != null ? swordMesh.gameObject : null;
+            if (src == null)
+            {
+                // Fall back to the densest renderer under the pivot, so a stray trail/line renderer or
+                // an empty pivot object never ends up as the inventory icon.
+                int best = -1;
+                foreach (var mf in heroSwordPivot.GetComponentsInChildren<MeshFilter>(true))
+                {
+                    if (mf.sharedMesh == null) continue;
+                    if (mf.sharedMesh.vertexCount > best)
+                    {
+                        best = mf.sharedMesh.vertexCount;
+                        src = mf.gameObject;
+                    }
+                }
+                if (src == null)
+                {
+                    var smr = heroSwordPivot.GetComponentInChildren<SkinnedMeshRenderer>(true);
+                    if (smr != null) src = smr.gameObject;
+                }
+            }
+            if (src == null) return;
+
             swordIconClone = Instantiate(src, swordShowcase);
+            swordIconClone.name = "SwordIconClone";
             swordIconClone.SetActive(true);
             swordIconClone.transform.localPosition = Vector3.zero;
-            swordBaseLocalRot = Quaternion.Euler(0f, 0f, -25f);
-            swordIconClone.transform.localRotation = swordBaseLocalRot;
             swordIconClone.transform.localScale = Vector3.one;
 
-            // Ensure the broadest face of the blade faces the camera (+Z)
-            Bounds testB = CalculateBounds(swordIconClone);
-            if (testB.size.x < testB.size.z)
-            {
-                swordBaseLocalRot = Quaternion.Euler(0f, 90f, -25f);
-                swordIconClone.transform.localRotation = swordBaseLocalRot;
-            }
+            PrepareIconClone(swordIconClone);
 
-            Bounds sb = CalculateBounds(swordIconClone);
+            // Measured pose: with the blade model as exported, a 270 degree yaw shows the sword broadside;
+            // the extra turn is the classic inventory diagonal.
+            swordIconClone.transform.localRotation = Quaternion.Euler(0f, 270f + 14f, 0f);
+            swordBaseLocalRot = swordIconClone.transform.localRotation;
+
+            Bounds sb = MeasureBounds(swordIconClone);
             swordCenterWorld = sb.center;
-            float halfHeight = Mathf.Max(0.22f, sb.extents.y);
-            float dist = (halfHeight * 0.80f) / Mathf.Tan(swordCam.fieldOfView * 0.5f * Mathf.Deg2Rad);
-
-            swordCam.transform.position = sb.center + new Vector3(0f, 0f, dist);
-            swordCam.transform.LookAt(sb.center);
+            FitIconCamera(swordCam, sb);
             swordCam.Render();
             if (SwordStaticTexture != null) Graphics.CopyTexture(SwordTexture, SwordStaticTexture);
+        }
+
+        private static void FitIconCamera(Camera cam, Bounds bounds)
+        {
+            float halfExtent = Mathf.Max(0.10f, Mathf.Max(bounds.extents.x, bounds.extents.y));
+            float dist = (halfExtent * 1.16f) / Mathf.Tan(cam.fieldOfView * 0.5f * Mathf.Deg2Rad);
+            cam.transform.position = bounds.center + new Vector3(0f, 0f, dist);
+            cam.transform.LookAt(bounds.center);
+        }
+
+        /// <summary>
+        /// Icon cameras have no stencil setup, so strip the player's occlusion stencil and the
+        /// gameplay-only passes; otherwise an item can render as a silhouette or not at all. Culling is
+        /// turned off as well, so an icon can never disappear because its face ended up turned away.
+        /// </summary>
+        private static void PrepareIconClone(GameObject root)
+        {
+            if (root == null) return;
+
+            foreach (var renderer in root.GetComponentsInChildren<Renderer>(true))
+            {
+                if (renderer == null) continue;
+                renderer.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+                renderer.receiveShadows = false;
+
+                var mats = renderer.sharedMaterials;
+                for (int m = 0; m < mats.Length; m++)
+                {
+                    if (mats[m] == null) continue;
+                    var mat = new Material(mats[m]);
+                    if (mat.HasProperty("_StencilRef")) mat.SetFloat("_StencilRef", 0f);
+                    if (mat.HasProperty("_StencilComp")) mat.SetFloat("_StencilComp", (float)UnityEngine.Rendering.CompareFunction.Always);
+                    if (mat.HasProperty("_StencilPass")) mat.SetFloat("_StencilPass", (float)UnityEngine.Rendering.StencilOp.Keep);
+                    if (mat.HasProperty("_StencilWriteMask")) mat.SetFloat("_StencilWriteMask", 0f);
+                    if (mat.HasProperty("_Cull")) mat.SetFloat("_Cull", 0f);
+                    mats[m] = mat;
+                }
+                renderer.sharedMaterials = mats;
+            }
+        }
+
+        /// <summary>
+        /// Bounds straight from the renderers' local bounds, so they are correct the same frame a
+        /// rotation is applied (Renderer.bounds can lag behind transform changes).
+        /// </summary>
+        private static Bounds MeasureBounds(GameObject root)
+        {
+            bool has = false;
+            Bounds total = new Bounds(root.transform.position, Vector3.zero);
+
+            foreach (var r in root.GetComponentsInChildren<Renderer>(true))
+            {
+                if (r == null) continue;
+
+                Bounds local = r.localBounds;
+                Matrix4x4 matrix = r.transform.localToWorldMatrix;
+                Vector3 center = local.center;
+                Vector3 extents = local.extents;
+
+                for (int i = 0; i < 8; i++)
+                {
+                    var corner = new Vector3(
+                        center.x + ((i & 1) == 0 ? -extents.x : extents.x),
+                        center.y + ((i & 2) == 0 ? -extents.y : extents.y),
+                        center.z + ((i & 4) == 0 ? -extents.z : extents.z));
+                    Vector3 world = matrix.MultiplyPoint3x4(corner);
+
+                    if (!has) { total = new Bounds(world, Vector3.zero); has = true; }
+                    else total.Encapsulate(world);
+                }
+            }
+
+            if (!has) total = new Bounds(root.transform.position, Vector3.one * 0.5f);
+            return total;
         }
 
         private void BuildShieldIconSnapshot()
@@ -534,28 +624,25 @@ namespace Survival2D.UI
 
             var shLightGo = new GameObject("ShieldKeyLight");
             shLightGo.transform.SetParent(shieldShowcase, false);
-            shLightGo.transform.localPosition = new Vector3(0.6f, 1.2f, 2.4f);
+            shLightGo.transform.localPosition = new Vector3(0.8f, 1.4f, 3.0f);
             var shLight = shLightGo.AddComponent<Light>();
             shLight.type = LightType.Point;
-            shLight.range = 10f;
-            shLight.intensity = 12f;
+            shLight.range = 12f;
+            shLight.intensity = 8f;
             shLight.color = new Color(1f, 0.95f, 0.88f);
 
             shieldIconClone = Instantiate(shieldPrefab, shieldShowcase);
             shieldIconClone.SetActive(true);
             shieldIconClone.transform.localPosition = Vector3.zero;
-            shieldBaseLocalRot = Quaternion.Euler(0f, 18f, 0f);
-            shieldIconClone.transform.localRotation = shieldBaseLocalRot;
             shieldIconClone.transform.localScale = Vector3.one;
+            PrepareIconClone(shieldIconClone);
 
-            Bounds testB = CalculateBounds(shieldIconClone);
-            if (testB.size.x < testB.size.z)
-            {
-                shieldBaseLocalRot = Quaternion.Euler(0f, 90f, 0f);
-                shieldIconClone.transform.localRotation = shieldBaseLocalRot;
-            }
+            // Measured pose: the shield model faces its own -X, so a 90 degree yaw puts the painted face
+            // (and the boss) at the camera, upright, point down.
+            shieldIconClone.transform.localRotation = Quaternion.Euler(0f, 90f + 12f, 0f);
+            shieldBaseLocalRot = shieldIconClone.transform.localRotation;
 
-            Bounds sb = CalculateBounds(shieldIconClone);
+            Bounds sb = MeasureBounds(shieldIconClone);
             shieldCenterWorld = sb.center;
             float halfExtent = Mathf.Max(0.22f, Mathf.Max(sb.extents.x, sb.extents.y));
             float dist = (halfExtent * 1.15f) / Mathf.Tan(shieldCam.fieldOfView * 0.5f * Mathf.Deg2Rad);
@@ -592,20 +679,17 @@ namespace Survival2D.UI
             wingsIconClone = Instantiate(wingsPrefab, wingsShowcase);
             wingsIconClone.SetActive(true);
             wingsIconClone.transform.localPosition = Vector3.zero;
-            wingsBaseLocalRot = Quaternion.Euler(0f, 14f, 0f);
-            wingsIconClone.transform.localRotation = wingsBaseLocalRot;
             wingsIconClone.transform.localScale = Vector3.one;
+            PrepareIconClone(wingsIconClone);
 
             Survival2D.Player.CosmicWingsVisual.Apply(wingsIconClone);
 
-            Bounds testB = CalculateBounds(wingsIconClone);
-            if (testB.size.x < testB.size.z)
-            {
-                wingsBaseLocalRot = Quaternion.Euler(0f, 90f, 0f);
-                wingsIconClone.transform.localRotation = wingsBaseLocalRot;
-            }
+            // A wing pair is symmetric, so its own orientation is already the display pose; a slight
+            // yaw keeps it from looking pasted flat.
+            wingsBaseLocalRot = Quaternion.Euler(0f, 12f, 0f);
+            wingsIconClone.transform.localRotation = wingsBaseLocalRot;
 
-            Bounds wb = CalculateBounds(wingsIconClone);
+            Bounds wb = MeasureBounds(wingsIconClone);
             wingsCenterWorld = wb.center;
             float halfExtent = Mathf.Max(0.22f, Mathf.Max(wb.extents.x, wb.extents.y));
             float dist = (halfExtent * 1.15f) / Mathf.Tan(wingsCam.fieldOfView * 0.5f * Mathf.Deg2Rad);
@@ -659,7 +743,7 @@ namespace Survival2D.UI
                 }
             }
 
-            Bounds eb = CalculateBounds(elixirIconClone);
+            Bounds eb = MeasureBounds(elixirIconClone);
             elixirCenterWorld = eb.center;
             float halfExtent = Mathf.Max(0.02f, Mathf.Max(eb.extents.x, eb.extents.y));
             float dist = (halfExtent * 1.25f) / Mathf.Tan(elixirCam.fieldOfView * 0.5f * Mathf.Deg2Rad);
@@ -713,7 +797,7 @@ namespace Survival2D.UI
                 }
             }
 
-            Bounds hb = CalculateBounds(healthPotionIconClone);
+            Bounds hb = MeasureBounds(healthPotionIconClone);
             healthPotionCenterWorld = hb.center;
             float halfExtent = Mathf.Max(0.02f, Mathf.Max(hb.extents.x, hb.extents.y));
             float dist = (halfExtent * 1.25f) / Mathf.Tan(healthPotionCam.fieldOfView * 0.5f * Mathf.Deg2Rad);
@@ -1049,20 +1133,6 @@ namespace Survival2D.UI
                 if (t.name == "SwordAttachPivot") return t;
             }
             return null;
-        }
-
-        private static Bounds CalculateBounds(GameObject target)
-        {
-            var rends = target.GetComponentsInChildren<Renderer>(true);
-            bool hasBounds = false;
-            Bounds total = new Bounds(target.transform.position, Vector3.one);
-            for (int i = 0; i < rends.Length; i++)
-            {
-                if (rends[i] == null) continue;
-                if (!hasBounds) { total = rends[i].bounds; hasBounds = true; }
-                else total.Encapsulate(rends[i].bounds);
-            }
-            return total;
         }
 
         private void OnDestroy()

@@ -81,7 +81,7 @@ namespace Survival2D.NPC
             quests.Add(new QuestEntry
             {
                 questId = "pedra_clara_tetel_1",
-                title = "AmeaÃ§a nos Arredores",
+                title = "Ameaça nos Arredores",
                 description = "Derrote 5 Tetel que rondam fora das muralhas de Pedra-Clara.",
                 targetKills = 5,
                 currentKills = 0,
@@ -94,7 +94,7 @@ namespace Survival2D.NPC
             {
                 questId = "pedra_clara_tetel_2",
                 title = "Patrulha da Fronteira",
-                description = "Elimine 10 Tetel para abrir a rota comercial atÃ© Valenfort.",
+                description = "Elimine 10 Tetel para abrir a rota comercial até Valenfort.",
                 targetKills = 10,
                 currentKills = 0,
                 rewardXp = 320,
@@ -179,14 +179,14 @@ namespace Survival2D.NPC
 
                 if (cachedPlayer != null && cachedPlayer.IsAutoMoving)
                 {
-                    trackerHint.text = "Indo automaticamente... (tecla de direÃ§Ã£o cancela)";
+                    trackerHint.text = "Indo automaticamente... (tecla de direção cancela)";
                     trackerHint.color = new Color(0.45f, 1f, 0.72f, 1f);
                 }
                 else
                 {
                     trackerHint.text = active.state == QuestState.ReadyToTurnIn
-                        ? "Clique aqui para voltar ao CapitÃ£o Rowan"
-                        : "Clique aqui para ir atÃ© o local dos monstros";
+                        ? "Clique aqui para voltar ao Capitão Rowan"
+                        : "Clique aqui para ir até o local dos monstros";
                     trackerHint.color = new Color(0.55f, 0.92f, 1f, 1f);
                 }
             }
@@ -208,7 +208,7 @@ namespace Survival2D.NPC
             if (q == null || trackerTitle == null || trackerProgress == null) return;
             trackerTitle.text = q.title;
             trackerProgress.text = q.state == QuestState.ReadyToTurnIn
-                ? "Completa! Volte ao CapitÃ£o Rowan"
+                ? "Completa! Volte ao Capitão Rowan"
                 : $"Tetel derrotados: {q.currentKills} / {q.targetKills}";
             trackerProgress.color = q.state == QuestState.ReadyToTurnIn
                 ? new Color(0.45f, 1f, 0.55f, 1f)

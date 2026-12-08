@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.IO;
 using UnityEditor;
@@ -140,6 +140,12 @@ namespace ARKON.Tools
                 return;
             }
 
+            // Play mode creates a lot of Materials and Textures in memory. A prefab that points at those
+            // saves them as null references, which is why the stopped scene used to render magenta.
+            // Everything that is not a real asset gets copied into Assets/_Game/SceneBake first.
+            int materials = PersistRuntimeMaterials(holder);
+            int scripts = StripMissingScripts(holder);
+
             try
             {
                 if (!Directory.Exists(BakeFolder)) Directory.CreateDirectory(BakeFolder);
@@ -151,7 +157,8 @@ namespace ARKON.Tools
 
                 if (succeeded)
                 {
-                    Debug.Log("[ArkonSceneBake] " + moved + " raizes capturadas em " + BakePrefabPath);
+                    Debug.Log("[ArkonSceneBake] " + moved + " raizes capturadas em " + BakePrefabPath +
+                              " (" + materials + " materiais e " + scripts + " scripts invalidos ajustados)");
                 }
                 else
                 {
@@ -163,6 +170,138 @@ namespace ARKON.Tools
                 EditorPrefs.SetBool(PrefPending, false);
                 Debug.LogWarning("[ArkonSceneBake] falha ao capturar a cena: " + e.Message);
             }
+        }
+
+        // ------------------------------------------------------------------ capture helpers
+
+        private const string MaterialFolder = BakeFolder + "/Materials";
+        private const string TextureFolder = BakeFolder + "/Textures";
+
+        /// <summary>
+        /// Copies every material (and its in-memory textures) that play mode created into real assets,
+        /// so the baked prefab points at files instead of at objects that die with the play session.
+        /// </summary>
+        private static int PersistRuntimeMaterials(GameObject holder)
+        {
+            EnsureAssetFolder(MaterialFolder);
+            EnsureAssetFolder(TextureFolder);
+
+            var converted = new Dictionary<Material, Material>();
+            int count = 0;
+
+            foreach (var renderer in holder.GetComponentsInChildren<Renderer>(true))
+            {
+                var mats = renderer.sharedMaterials;
+                bool dirty = false;
+
+                for (int i = 0; i < mats.Length; i++)
+                {
+                    Material mat = mats[i];
+                    if (mat == null || AssetDatabase.Contains(mat)) continue;
+
+                    if (!converted.TryGetValue(mat, out Material asset))
+                    {
+                        // Reuse the asset from a previous bake when the name matches, otherwise every stop
+                        // would pile up a fresh copy of the same material.
+                        string path = MaterialFolder + "/" + SanitizeFileName(mat.name) + ".mat";
+                        asset = AssetDatabase.LoadAssetAtPath<Material>(path);
+                        if (asset == null)
+                        {
+                            asset = new Material(mat) { name = mat.name };
+                            PersistTextures(asset);
+                            AssetDatabase.CreateAsset(asset, path);
+                            count++;
+                        }
+                        converted[mat] = asset;
+                    }
+
+                    mats[i] = asset;
+                    dirty = true;
+                }
+
+                if (dirty) renderer.sharedMaterials = mats;
+            }
+
+            if (count > 0)
+            {
+                AssetDatabase.SaveAssets();
+                AssetDatabase.Refresh();
+            }
+            return count;
+        }
+
+        private static void PersistTextures(Material mat)
+        {
+            Shader shader = mat.shader;
+            if (shader == null) return;
+
+            int properties = shader.GetPropertyCount();
+            for (int p = 0; p < properties; p++)
+            {
+                if (shader.GetPropertyType(p) != UnityEngine.Rendering.ShaderPropertyType.Texture) continue;
+
+                string property = shader.GetPropertyName(p);
+                if (!mat.HasProperty(property)) continue;
+
+                Texture tex = mat.GetTexture(property);
+                if (tex == null || AssetDatabase.Contains(tex)) continue;
+                if (!(tex is Texture2D tex2D) || !tex2D.isReadable) continue;
+
+                string path = TextureFolder + "/" + SanitizeFileName(tex2D.name) + ".asset";
+                var copy = new Texture2D(tex2D.width, tex2D.height, tex2D.format, tex2D.mipmapCount > 1);
+                copy.name = tex2D.name + "_bake";
+                copy.SetPixels32(tex2D.GetPixels32());
+                copy.Apply(true, false);
+
+                var existing = AssetDatabase.LoadAssetAtPath<Texture2D>(path);
+                if (existing != null)
+                {
+                    UnityEngine.Object.DestroyImmediate(copy);
+                    mat.SetTexture(property, existing);
+                    continue;
+                }
+
+                AssetDatabase.CreateAsset(copy, path);
+                mat.SetTexture(property, copy);
+            }
+        }
+
+        private static int StripMissingScripts(GameObject holder)
+        {
+            int removed = 0;
+            foreach (var go in holder.GetComponentsInChildren<Transform>(true))
+            {
+                int before = go.GetComponents<Component>().Length;
+                GameObjectUtility.RemoveMonoBehavioursWithMissingScript(go.gameObject);
+                removed += before - go.GetComponents<Component>().Length;
+            }
+            return removed;
+        }
+
+        private static void EnsureAssetFolder(string folder)
+        {
+            if (AssetDatabase.IsValidFolder(folder)) return;
+
+            string[] parts = folder.Split('/');
+            string current = parts[0];
+            for (int i = 1; i < parts.Length; i++)
+            {
+                string next = current + "/" + parts[i];
+                if (!AssetDatabase.IsValidFolder(next)) AssetDatabase.CreateFolder(current, parts[i]);
+                current = next;
+            }
+        }
+
+        private static string SanitizeFileName(string name)
+        {
+            if (string.IsNullOrEmpty(name)) name = "material";
+            var sb = new System.Text.StringBuilder(name.Length);
+            foreach (char c in name)
+            {
+                sb.Append(char.IsLetterOrDigit(c) || c == '_' || c == '-' ? c : '_');
+            }
+            string result = sb.ToString();
+            return result.Length > 120 ? result.Substring(0, 120) : result;
         }
 
         // ------------------------------------------------------------------ apply

@@ -139,13 +139,23 @@ namespace Survival2D.Core
             }
 
             smoothedAnchorOffset = Vector2.Lerp(smoothedAnchorOffset, targetOffset, 7f * Time.deltaTime);
-            fogRect.anchoredPosition = smoothedAnchorOffset;
+
+            // Only touch the RectTransform when it actually moved/grew: assigning these every frame
+            // dirties the whole canvas (full-screen quad) and forces a rebuild of the UI batch.
+            if ((fogRect.anchoredPosition - smoothedAnchorOffset).sqrMagnitude > 0.25f)
+            {
+                fogRect.anchoredPosition = smoothedAnchorOffset;
+            }
 
             // Scale the bright reveal radius smoothly with camera zoom
             float zoomFactor = cam.orthographic ? Mathf.Clamp(cam.orthographicSize / 8.5f, 0.72f, 1.35f) : 1f;
             float baseW = 2400f * (0.85f + 0.15f * zoomFactor);
             float baseH = 1480f * (0.85f + 0.15f * zoomFactor);
-            fogRect.sizeDelta = new Vector2(baseW, baseH);
+            Vector2 targetSize = new Vector2(baseW, baseH);
+            if ((fogRect.sizeDelta - targetSize).sqrMagnitude > 1f)
+            {
+                fogRect.sizeDelta = targetSize;
+            }
         }
 
         private void ScanSceneCullables()

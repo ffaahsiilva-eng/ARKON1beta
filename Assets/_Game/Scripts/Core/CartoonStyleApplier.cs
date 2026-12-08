@@ -266,6 +266,123 @@ namespace Survival2D.Core
                     if (r != null) r.shadowCastingMode = ShadowCastingMode.Off;
                 }
             }
+
+            // 5. Everything past the four bridges is gone: no houses, trees, monsters or ground out there.
+            ClearExteriorBeyondBridges();
+        }
+
+        /// <summary>
+        /// Deletes the scenery and monsters that sit outside the four gates/bridges and blacks out the
+        /// camera so the world ends at the bridge tips. The plaza, walls, gates and bridges stay.
+        /// </summary>
+        private void ClearExteriorBeyondBridges()
+        {
+            var scene = UnityEngine.SceneManagement.SceneManager.GetActiveScene();
+
+            // Keep box: the courtyard itself. Everything past the walls is exterior, including the grass
+            // belt; the bridges and gates are exempted by name in PruneOutside so they stay in full.
+            var keep = new Bounds(new Vector3(0f, 0f, 0f), new Vector3(21.4f, 26f, 21.4f));
+            foreach (var t in FindObjectsByType<Transform>(FindObjectsSortMode.None))
+            {
+                if (t == null) continue;
+                string n = t.name;
+                if (!n.Contains("Muro")) continue;
+
+                foreach (var r in t.GetComponentsInChildren<Renderer>(false))
+                {
+                    if (r == null) continue;
+
+                    // The map also has a low outer wall far away; including it would grow the keep box
+                    // over the whole map and nothing would ever count as exterior.
+                    Vector3 c = r.bounds.center;
+                    if (Mathf.Abs(c.x) > 16f || Mathf.Abs(c.z) > 16f) continue;
+
+                    keep.Encapsulate(r.bounds);
+                }
+            }
+
+            // The open-map ground plane covers the whole map, so it cannot be trimmed by bounds - drop it.
+            // The plaza has its own elevated floor mesh and the bridges have their own decks.
+            string[] exteriorGround = { "Ground", "DungeonFloor", "ArenaFloor", "VillageMeadow", "BackdropBase", "VillageLake_Root", "VillageLake", "MapaBosque_Root", "MapaBosque" };
+            for (int i = 0; i < exteriorGround.Length; i++)
+            {
+                GameObject go = GameObject.Find(exteriorGround[i]);
+                if (go != null) Destroy(go);
+            }
+
+            var roots = scene.GetRootGameObjects();
+            for (int i = 0; i < roots.Length; i++)
+            {
+                PruneOutside(roots[i].transform, keep);
+            }
+
+            Camera cam = Camera.main;
+            if (cam != null)
+            {
+                cam.clearFlags = CameraClearFlags.SolidColor;
+                cam.backgroundColor = new Color(0.008f, 0.009f, 0.014f, 1f);
+            }
+        }
+
+        private void PruneOutside(Transform t, Bounds keep)
+        {
+            if (t == null || t.gameObject == null) return;
+            if (IsProtectedTransform(t)) return;
+
+            // Bridges and gates survive wherever they are: the world ends exactly at their tips.
+            string name = t.name;
+            if (name.Contains("Ponte") || name.Contains("Portao")) return;
+
+            if (TryGetSubtreeBounds(t, out Bounds bounds))
+            {
+                // Anything whose own centre sits past the walls is gone, even if its box still touches
+                // the wall line - that is the grass belt and the stone paths that used to hug the
+                // courtyard and showed as scenery in the dark.
+                var centre = new Vector3(bounds.center.x, keep.center.y, bounds.center.z);
+                if (!keep.Contains(centre))
+                {
+                    Destroy(t.gameObject);
+                    return;
+                }
+            }
+
+            for (int i = t.childCount - 1; i >= 0; i--)
+            {
+                PruneOutside(t.GetChild(i), keep);
+            }
+        }
+
+        private static bool IsProtectedTransform(Transform t)
+        {
+            if (t.CompareTag("Player") || t.CompareTag("MainCamera")) return true;
+            if (t.GetComponent<Camera>() != null || t.GetComponent<Canvas>() != null) return true;
+            if (t.GetComponent<CartoonStyleApplier>() != null) return true;
+            if (t.GetComponentInChildren<Camera>(true) != null) return true;
+
+            var player = GameObject.FindGameObjectWithTag("Player");
+            if (player != null && (t == player.transform || t.IsChildOf(player.transform))) return true;
+            return false;
+        }
+
+        /// <summary>Bounds of everything renderable/collidable below the transform, in world space.</summary>
+        private static bool TryGetSubtreeBounds(Transform t, out Bounds bounds)
+        {
+            bool has = false;
+            bounds = new Bounds(t.position, Vector3.zero);
+
+            foreach (var r in t.GetComponentsInChildren<Renderer>(false))
+            {
+                if (r == null || !r.enabled) continue;
+                if (!has) { bounds = r.bounds; has = true; }
+                else bounds.Encapsulate(r.bounds);
+            }
+            foreach (var c in t.GetComponentsInChildren<Collider>(false))
+            {
+                if (c == null || !c.enabled) continue;
+                if (!has) { bounds = c.bounds; has = true; }
+                else bounds.Encapsulate(c.bounds);
+            }
+            return has;
         }
 
         private void UnifyGroundToStoneTiles()
@@ -1946,8 +2063,28 @@ namespace Survival2D.Core
             {
                 if (r != null) r.gameObject.layer = player.layer;
             }
-            StylizeHierarchy(wingsInst, colorTint: new Color(2.65f, 1.98f, 0.52f, 1f), saturation: 1.45f, outlineWidth: 0.018f, rampSmooth: 0.024f);
-            ApplyGoldenWingMaterialParams(wingsInst);
+            StylizeHierarchy(wingsInst, colorTint: Color.white, saturation: 1f, outlineWidth: 0.018f, rampSmooth: 0.024f);
+
+            // The cosmic wing texture already paints red cracks between the feathers; masking them and
+            // pushing the emission turns those veins into small embers without touching the rest.
+            // Thresholds are strict on purpose: anything looser catches the dark maroon body of the
+            // feathers and the whole wing blows out into a flat glow.
+            var emberColor = new Color(2.0f, 0.28f, 0.09f, 1f);
+            EmissiveMask.ApplyToHierarchy(wingsInst, emberColor, 0.94f, 0.045f, 0.72f, 0.50f, 1.8f);
+            var emberMats = new System.Collections.Generic.List<Material>();
+            foreach (var emberRenderer in wingsInst.GetComponentsInChildren<Renderer>(true))
+            {
+                if (emberRenderer == null) continue;
+                foreach (var mat in emberRenderer.sharedMaterials)
+                {
+                    if (mat != null && EmissiveMask.Supports(mat)) emberMats.Add(mat);
+                }
+            }
+            if (emberMats.Count > 0)
+            {
+                var flicker = wingsInst.AddComponent<Survival2D.Core.EmberFlicker>();
+                flicker.Initialize(emberMats.ToArray(), emberColor, 4.2f, 0.28f);
+            }
 
             Animator anim = player.GetComponentInChildren<Animator>();
             Transform leftShoulder = anim != null && anim.isHuman ? anim.GetBoneTransform(HumanBodyBones.LeftUpperArm) : null;
@@ -1956,30 +2093,6 @@ namespace Survival2D.Core
             var flap = wingsPivot.GetComponent<Survival2D.Player.HeroWingFlapAnimator>()
                     ?? wingsPivot.gameObject.AddComponent<Survival2D.Player.HeroWingFlapAnimator>();
             flap.Initialize(wingspanAlongZ, player.transform, leftShoulder, rightShoulder);
-        }
-
-        private void ApplyGoldenWingMaterialParams(GameObject wingsInst)
-        {
-            if (wingsInst == null) return;
-            var renderers = wingsInst.GetComponentsInChildren<Renderer>(true);
-            for (int i = 0; i < renderers.Length; i++)
-            {
-                Renderer r = renderers[i];
-                if (r == null) continue;
-                var mats = r.sharedMaterials;
-                for (int m = 0; m < mats.Length; m++)
-                {
-                    Material mat = mats[m];
-                    if (mat == null) continue;
-                    if (mat.HasProperty(BaseColorId)) mat.SetColor(BaseColorId, new Color(2.65f, 1.98f, 0.52f, 1f));
-                    if (mat.HasProperty(ColorLiftId)) mat.SetFloat(ColorLiftId, 0.42f);
-                    if (mat.HasProperty(ShadowColorId)) mat.SetColor(ShadowColorId, new Color(0.58f, 0.36f, 0.06f, 1f));
-                    if (mat.HasProperty(RampThresholdId)) mat.SetFloat(RampThresholdId, 0.28f);
-                    if (mat.HasProperty(SpecStrengthId)) mat.SetFloat(SpecStrengthId, 0.65f);
-                    if (mat.HasProperty(OutlineColorId)) mat.SetColor(OutlineColorId, new Color(0.28f, 0.16f, 0.02f, 1f));
-                    if (mat.HasProperty(EmissionColorId)) mat.SetColor(EmissionColorId, new Color(0.32f, 0.22f, 0.04f, 1f));
-                }
-            }
         }
 
         private void ApplyVibrantPlayerCartoonParams(GameObject player)
@@ -1999,6 +2112,9 @@ namespace Survival2D.Core
                     mat.SetColor(ShadowColorId, new Color(0.28f, 0.22f, 0.34f, 1f));
                     mat.SetFloat(RampThresholdId, 0.34f);
                     mat.SetFloat(SpecStrengthId, 0.26f);
+
+                    // Pumpkin knight: the eye is the one saturated orange patch in the character atlas.
+                    EmissiveMask.Apply(mat, new Color(3.2f, 0.95f, 0.10f, 1f), 0.035f, 0.115f, 0.55f, 0.45f, 2.4f);
                 }
             }
         }
@@ -2143,7 +2259,10 @@ namespace Survival2D.Core
 
         private static Mesh SimplifyMesh(Mesh src, int gridResolution)
         {
-            if (src == null || !src.isReadable || src.vertexCount < 4500 || src.subMeshCount != 1) return src;
+            // Only a fallback for meshes the build-time decimator did not touch. Running it on the
+            // already-optimized meshes (grass ~5k, rocks ~6k, lake ~18k verts) melted their silhouettes
+            // and smeared the textures, which is exactly what made the scene look bad after the perf pass.
+            if (src == null || !src.isReadable || src.vertexCount < 80000 || src.subMeshCount != 1) return src;
             if (simplifiedMeshCache.TryGetValue(src, out Mesh cached) && cached != null) return cached;
 
             Vector3[] verts = src.vertices;

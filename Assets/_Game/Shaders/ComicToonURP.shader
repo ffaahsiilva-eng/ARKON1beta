@@ -11,6 +11,8 @@ Shader "Survival2D/ComicToonURP"
         _ColorLift ("Cartoon Color Lift", Range(0.0, 0.8)) = 0.0
         _Saturation ("Color Saturation", Range(0.5, 2.5)) = 1.35
         [HDR] _EmissionColor ("Emission Color", Color) = (0, 0, 0, 1)
+        _EmissionMap ("Emission Mask", 2D) = "black" {}
+        _EmissionBoost ("Emission Boost", Range(0.0, 8.0)) = 1.0
 
         [Header(Comic Ink Outline)]
         _OutlineWidth ("Outline Width", Range(0.0, 0.15)) = 0.035
@@ -43,6 +45,9 @@ Shader "Survival2D/ComicToonURP"
         TEXTURE2D(_BaseMap);
         SAMPLER(sampler_BaseMap);
 
+        TEXTURE2D(_EmissionMap);
+        SAMPLER(sampler_EmissionMap);
+
         CBUFFER_START(UnityPerMaterial)
             float4 _BaseMap_ST;
             half4 _BaseColor;
@@ -53,6 +58,8 @@ Shader "Survival2D/ComicToonURP"
             half _ColorLift;
             half _Saturation;
             half4 _EmissionColor;
+            float4 _EmissionMap_ST;
+            half _EmissionBoost;
             float _OutlineWidth;
             half4 _OutlineColor;
             float _WindStrength;
@@ -226,7 +233,11 @@ Shader "Survival2D/ComicToonURP"
                 LIGHT_LOOP_END
                 #endif
 
-                half3 color = albedo * (shadedAmbient + directLighting * 0.65 + extraLights) + _EmissionColor.rgb;
+                // The mask holds the glow amount in its alpha channel (the RGB stays white), so a pixel
+                // only emits where the base texture matched the requested hue range.
+                half4 emissionSample = SAMPLE_TEXTURE2D(_EmissionMap, sampler_EmissionMap, input.uv);
+                half3 emission = emissionSample.rgb * emissionSample.a * _EmissionColor.rgb * _EmissionBoost;
+                half3 color = albedo * (shadedAmbient + directLighting * 0.65 + extraLights) + emission;
                 color = MixFog(color, input.fogFactor);
                 return half4(color, 1.0);
             }

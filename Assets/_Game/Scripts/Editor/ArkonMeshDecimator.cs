@@ -1,4 +1,4 @@
-using System.Collections.Generic;
+﻿using System.Collections.Generic;
 using System.IO;
 using UnityEditor;
 using UnityEditor.SceneManagement;
@@ -34,30 +34,45 @@ namespace ARKON.Tools
 
         private const long MinTrisToConsider = 20_000;
 
+        // Tripo GLBs split a character into many sub-meshes whose Mesh.name is empty, so naming the bake
+        // after the mesh put every part into the same .asset file and made all renderers share one part.
+        private static readonly HashSet<string> usedOutPaths = new HashSet<string>();
+
+        private static string MeshKey(string sourcePath, Mesh m)
+        {
+            if (m == null) return sourcePath + "|0";
+            return sourcePath + "|" + LocalId(m).ToString("X");
+        }
+
+        private static long LocalId(Object obj)
+        {
+            return AssetDatabase.TryGetGUIDAndLocalFileIdentifier(obj, out _, out long id) ? id : 0;
+        }
+
         private static readonly Dictionary<string, int> Budgets = new Dictionary<string, int>
         {
-            { "CartoonGrass_Tripo", 4_000 },
-            { "CartoonTree_Tripo", 9_000 },
-            { "CartoonHouse_Tripo", 9_000 },
-            { "Player_Sword", 25_000 },
-            { "CharInicial", 25_000 },
-            { "Npc_CapitaoRowan", 18_000 },
-            { "Npc_MercadoraElara", 18_000 },
-            { "Npc_FerreiroBorin", 8_000 },
-            { "MapaBosque", 10_000 },
-            { "VillageLake_Tripo", 8_000 },
-            { "PedraRocha", 4_000 },
-            { "HeroSword_Tripo", 4_000 },
-            { "HeroShield_Tripo", 4_000 },
-            { "AsasInicial", 4_000 },
-            { "PlazaFloor_Tripo", 5_000 },
-            { "StreetLamp_Tripo", 4_000 },
-            { "PlazaCrate_Tripo", 3_000 },
-            { "PlazaBench_Tripo", 4_000 },
-            { "PlazaStairs_Tripo", 4_000 },
-            { "MuroBaixo", 5_000 },
-            { "Ponte", 6_000 },
-            { "PortaoEntrada", 6_000 },
+            { "CartoonGrass_Tripo", 5_000 },
+            { "CartoonTree_Tripo", 20_000 },
+            { "CartoonHouse_Tripo", 20_000 },
+            { "Player_Sword", 60_000 },
+            { "CharInicial", 60_000 },
+            { "Npc_CapitaoRowan", 30_000 },
+            { "Npc_MercadoraElara", 30_000 },
+            { "Npc_FerreiroBorin", 10_000 },
+            { "MapaBosque", 30_000 },
+            { "VillageLake_Tripo", 18_000 },
+            { "PedraRocha", 6_000 },
+            { "HeroSword_Tripo", 8_000 },
+            { "HeroShield_Tripo", 8_000 },
+            { "AsasInicial", 30_000 },
+            { "PlazaFloor_Tripo", 8_000 },
+            { "StreetLamp_Tripo", 6_000 },
+            { "PlazaCrate_Tripo", 4_000 },
+            { "PlazaBench_Tripo", 6_000 },
+            { "PlazaStairs_Tripo", 6_000 },
+            { "MuroBaixo", 8_000 },
+            { "Ponte", 10_000 },
+            { "PortaoEntrada", 10_000 },
         };
 
         private static int Budget(string name)
@@ -67,7 +82,7 @@ namespace ARKON.Tools
             {
                 if (name.Contains(kv.Key)) return kv.Value;
             }
-            return 12_000;
+            return 15_000;
         }
 
         [MenuItem("ARKON/Otimizacao/Decimar meshes pesados")]
@@ -84,10 +99,20 @@ namespace ARKON.Tools
             EditorApplication.Exit(0);
         }
 
+        /// <summary>Same bake as the menu item, without the dialog. Used by the live editor harness.</summary>
+        public static void RunSilent()
+        {
+            Run();
+            AssetDatabase.SaveAssets();
+            AssetDatabase.Refresh();
+        }
+
         private static void Run()
         {
             if (!Directory.Exists(OutDir)) Directory.CreateDirectory(OutDir);
             if (!Directory.Exists(OptimizedModels)) Directory.CreateDirectory(OptimizedModels);
+
+            usedOutPaths.Clear();
 
             var report = new System.Text.StringBuilder();
             var baked = new Dictionary<Mesh, Mesh>();      // original mesh -> decimated mesh
@@ -132,18 +157,15 @@ namespace ARKON.Tools
                     if (dec == null) continue;
 
                     baked[src] = dec;
-                    bakedByKey[path + "|" + src.name] = dec;
+                    bakedByKey[MeshKey(path, src)] = dec;
                 }
             }
         }
 
         private static bool NeedsDecimation(Mesh src)
         {
-            if (src.subMeshCount != 1) return false;
             if (src.blendShapeCount > 0) return false;
             if (!src.isReadable) return false;
-            // Skinned meshes are decimated too, but only when the weights can be carried over.
-            if (src.bindposeCount > 0 && src.boneWeights.Length != src.vertexCount) return false;
             long tris = TriCount(src);
             if (tris < MinTrisToConsider) return false;
             string baseName = Path.GetFileNameWithoutExtension(AssetDatabase.GetAssetPath(src));
@@ -151,14 +173,20 @@ namespace ARKON.Tools
             return budget * 3 < src.vertexCount;
         }
 
-        private static Mesh Bake(Mesh src, string sourcePath, System.Text.StringBuilder report)
+        private static Mesh Bake(Mesh src, string sourcePath, System.Text.StringBuilder report, int budgetOverride = 0)
         {
             string baseName = Path.GetFileNameWithoutExtension(sourcePath);
             string meshName = string.IsNullOrEmpty(src.name) ? "mesh" : src.name;
             string outPath = OutDir + "/" + Sanitize(baseName + "_" + meshName) + "_dec.asset";
+            if (!usedOutPaths.Add(outPath))
+            {
+                outPath = OutDir + "/" + Sanitize(baseName + "_" + meshName + "_" + LocalId(src).ToString("X")) + "_dec.asset";
+                usedOutPaths.Add(outPath);
+            }
 
             var sw = System.Diagnostics.Stopwatch.StartNew();
-            Mesh dec = Decimate(src, Budget(baseName));
+            int budget = budgetOverride > 0 ? budgetOverride : Budget(baseName);
+            Mesh dec = Decimate(src, budget);
             sw.Stop();
             if (dec == null) return null;
 
@@ -240,7 +268,7 @@ namespace ARKON.Tools
                 {
                     var m = mf.sharedMesh;
                     if (m == null) continue;
-                    if (baked.TryGetValue(AssetDatabase.GetAssetPath(m) + "|" + m.name, out Mesh dec))
+                    if (baked.TryGetValue(MeshKey(AssetDatabase.GetAssetPath(m), m), out Mesh dec))
                     {
                         mf.sharedMesh = dec;
                         hits++;
@@ -251,7 +279,7 @@ namespace ARKON.Tools
                 {
                     var m = smr.sharedMesh;
                     if (m == null) continue;
-                    if (baked.TryGetValue(AssetDatabase.GetAssetPath(m) + "|" + m.name, out Mesh dec))
+                    if (baked.TryGetValue(MeshKey(AssetDatabase.GetAssetPath(m), m), out Mesh dec))
                     {
                         smr.sharedMesh = dec;
                         hits++;
@@ -275,7 +303,7 @@ namespace ARKON.Tools
             {
                 var m = mf.sharedMesh;
                 if (m == null) continue;
-                if (baked.TryGetValue(AssetDatabase.GetAssetPath(m) + "|" + m.name, out Mesh dec))
+                if (baked.TryGetValue(MeshKey(AssetDatabase.GetAssetPath(m), m), out Mesh dec))
                 {
                     mf.sharedMesh = dec;
                     dirty = true;
@@ -285,7 +313,7 @@ namespace ARKON.Tools
             {
                 var m = smr.sharedMesh;
                 if (m == null) continue;
-                if (baked.TryGetValue(AssetDatabase.GetAssetPath(m) + "|" + m.name, out Mesh dec))
+                if (baked.TryGetValue(MeshKey(AssetDatabase.GetAssetPath(m), m), out Mesh dec))
                 {
                     smr.sharedMesh = dec;
                     dirty = true;
@@ -320,10 +348,16 @@ namespace ARKON.Tools
                     var instance = Object.Instantiate(modelRoot);
                     instance.name = name;
 
+                    // Tripo models arrive split into many parts (Rowan has 16). The budget is per model,
+                    // so it has to be shared between the parts instead of handing every part the full
+                    // count - otherwise a 16-part NPC ends up heavier than the original.
+                    int parts = CountMeshParts(instance);
+                    int perPart = Mathf.Max(1200, Budget(name) / Mathf.Max(1, parts));
+
                     int swapped = 0;
                     foreach (var mf in instance.GetComponentsInChildren<MeshFilter>(true))
                     {
-                        if (ReplaceMesh(mf.sharedMesh, glbPath, cache, out Mesh dec))
+                        if (ReplaceMesh(mf.sharedMesh, glbPath, perPart, cache, out Mesh dec))
                         {
                             mf.sharedMesh = dec;
                             swapped++;
@@ -331,7 +365,7 @@ namespace ARKON.Tools
                     }
                     foreach (var smr in instance.GetComponentsInChildren<SkinnedMeshRenderer>(true))
                     {
-                        if (ReplaceMesh(smr.sharedMesh, glbPath, cache, out Mesh dec))
+                        if (ReplaceMesh(smr.sharedMesh, glbPath, perPart, cache, out Mesh dec))
                         {
                             smr.sharedMesh = dec;
                             swapped++;
@@ -341,7 +375,7 @@ namespace ARKON.Tools
                     int colliders = 0;
                     foreach (var col in instance.GetComponentsInChildren<MeshCollider>(true))
                     {
-                        if (col.sharedMesh != null && ReplaceMesh(col.sharedMesh, glbPath, cache, out Mesh dec))
+                        if (col.sharedMesh != null && ReplaceMesh(col.sharedMesh, glbPath, perPart, cache, out Mesh dec))
                         {
                             col.sharedMesh = dec;
                             colliders++;
@@ -351,7 +385,18 @@ namespace ARKON.Tools
                     if (swapped == 0 && colliders == 0)
                     {
                         Object.DestroyImmediate(instance);
-                        report.AppendLine("sem alteracao (mantido original): " + name);
+                        // A stale optimized prefab is worse than none: it still points at meshes baked by
+                        // an older rule (the skinned NPCs, for instance). Drop it so the loader falls back
+                        // to the original model.
+                        if (AssetDatabase.LoadAssetAtPath<GameObject>(outPath) != null)
+                        {
+                            AssetDatabase.DeleteAsset(outPath);
+                            report.AppendLine("ModelsOpt/" + name + ".prefab removido (usa o original)");
+                        }
+                        else
+                        {
+                            report.AppendLine("sem alteracao (mantido original): " + name);
+                        }
                         continue;
                     }
 
@@ -366,22 +411,36 @@ namespace ARKON.Tools
             return made;
         }
 
-        private static bool ReplaceMesh(Mesh src, string sourcePath, Dictionary<string, Mesh> cache, out Mesh dec)
+        private static bool ReplaceMesh(Mesh src, string sourcePath, int budget, Dictionary<string, Mesh> cache, out Mesh dec)
         {
             dec = null;
             if (src == null) return false;
 
-            string key = sourcePath + "|" + src.name;
+            string key = MeshKey(sourcePath, src);
             if (cache.TryGetValue(key, out dec) && dec != null) return true;
 
             if (!NeedsDecimation(src)) return false;
 
             var report = new System.Text.StringBuilder();
-            dec = Bake(src, sourcePath, report);
+            dec = Bake(src, sourcePath, report, budget);
             if (dec == null) return false;
 
             cache[key] = dec;
             return true;
+        }
+
+        private static int CountMeshParts(GameObject root)
+        {
+            var meshes = new HashSet<Mesh>();
+            foreach (var mf in root.GetComponentsInChildren<MeshFilter>(true))
+            {
+                if (mf.sharedMesh != null) meshes.Add(mf.sharedMesh);
+            }
+            foreach (var smr in root.GetComponentsInChildren<SkinnedMeshRenderer>(true))
+            {
+                if (smr.sharedMesh != null) meshes.Add(smr.sharedMesh);
+            }
+            return meshes.Count;
         }
 
         // ------------------------------------------------------------ decimation
@@ -440,17 +499,14 @@ namespace ARKON.Tools
 
             var cellIndex = new Dictionary<long, int>(targetVerts * 2);
             var posSum = new List<Vector3>(targetVerts * 2);
-            var nrmSum = new List<Vector3>(targetVerts * 2);
-            var uvSum = new List<Vector2>(targetVerts * 2);
-            var colSum = new List<Vector4>(targetVerts * 2);
             var count = new List<int>(targetVerts * 2);
-            List<Dictionary<int, float>> boneAccum = skinned ? new List<Dictionary<int, float>>(targetVerts * 2) : null;
 
             bool hasNormals = normals != null && normals.Length == n;
             bool hasUv = uvs != null && uvs.Length == n;
             bool hasColors = colors != null && colors.Length == n;
             float inv = 1f / cell;
 
+            // Pass 1: group the vertices into grid cells and find each cell's centroid.
             for (int i = 0; i < n; i++)
             {
                 Vector3 v = verts[i];
@@ -460,67 +516,70 @@ namespace ARKON.Tools
                     idx = posSum.Count;
                     cellIndex[key] = idx;
                     posSum.Add(Vector3.zero);
-                    nrmSum.Add(Vector3.zero);
-                    uvSum.Add(Vector2.zero);
-                    colSum.Add(Vector4.zero);
                     count.Add(0);
-                    boneAccum?.Add(new Dictionary<int, float>(4));
                 }
-
                 posSum[idx] += v;
-                if (hasNormals) nrmSum[idx] += normals[i];
-                if (hasUv) uvSum[idx] += uvs[i];
-                if (hasColors)
-                {
-                    Vector4 cv = colSum[idx];
-                    cv.x += colors[i].r; cv.y += colors[i].g; cv.z += colors[i].b; cv.w += colors[i].a;
-                    colSum[idx] = cv;
-                }
-                if (skinned)
-                {
-                    AddBone(boneAccum[idx], boneWeights[i].boneIndex0, boneWeights[i].weight0);
-                    AddBone(boneAccum[idx], boneWeights[i].boneIndex1, boneWeights[i].weight1);
-                    AddBone(boneAccum[idx], boneWeights[i].boneIndex2, boneWeights[i].weight2);
-                    AddBone(boneAccum[idx], boneWeights[i].boneIndex3, boneWeights[i].weight3);
-                }
                 count[idx]++;
             }
 
             int outCount = posSum.Count;
             if (outCount < 16) return null;
 
+            var centroids = new Vector3[outCount];
+            for (int i = 0; i < outCount; i++) centroids[i] = posSum[i] / Mathf.Max(1, count[i]);
+
+            // Pass 2: keep the vertex closest to its cell centroid as the representative. Copying a real
+            // vertex (instead of averaging position, normal, UV and weights) keeps textures crisp and
+            // prevents the melted look that averaging gives on the Tripo models.
+            var bestVertex = new int[outCount];
+            var bestDist = new float[outCount];
+            for (int i = 0; i < outCount; i++) { bestVertex[i] = -1; bestDist[i] = float.MaxValue; }
+
+            for (int i = 0; i < n; i++)
+            {
+                int idx = cellIndex[CellKey(verts[i], origin, inv)];
+                float d = (verts[i] - centroids[idx]).sqrMagnitude;
+                if (d < bestDist[idx]) { bestDist[idx] = d; bestVertex[idx] = i; }
+            }
+
             var outVerts = new Vector3[outCount];
             var outNormals = new Vector3[outCount];
             var outUvs = new Vector2[outCount];
             var outColors = hasColors ? new Color[outCount] : null;
 
-            for (int i = 0; i < outCount; i++)
+            for (int c = 0; c < outCount; c++)
             {
-                float c = Mathf.Max(1, count[i]);
-                outVerts[i] = posSum[i] / c;
-                Vector3 nn = nrmSum[i];
-                outNormals[i] = nn.sqrMagnitude > 1e-8f ? nn.normalized : Vector3.up;
-                outUvs[i] = uvSum[i] / c;
-                if (outColors != null)
+                int rep = bestVertex[c];
+                if (rep < 0) rep = 0;
+                outVerts[c] = verts[rep];
+                outNormals[c] = hasNormals ? normals[rep] : Vector3.up;
+                if (hasUv) outUvs[c] = uvs[rep];
+                if (outColors != null) outColors[c] = colors[rep];
+            }
+
+            // Decimate every submesh on its own so multi-material characters keep their material split.
+            int submeshCount = Mathf.Max(1, src.subMeshCount);
+            var outTrisBySubmesh = new List<int>[submeshCount];
+            int totalTris = 0;
+            for (int s = 0; s < submeshCount; s++)
+            {
+                int[] subTris = src.GetTriangles(s);
+                var outTris = new List<int>(subTris.Length / 2);
+                for (int t = 0; t + 2 < subTris.Length; t += 3)
                 {
-                    Vector4 cc = colSum[i] / c;
-                    outColors[i] = new Color(cc.x, cc.y, cc.z, cc.w);
+                    int a = Remap(cellIndex, verts[subTris[t]], origin, inv);
+                    int b = Remap(cellIndex, verts[subTris[t + 1]], origin, inv);
+                    int d = Remap(cellIndex, verts[subTris[t + 2]], origin, inv);
+                    if (a == b || b == d || a == d) continue;
+                    outTris.Add(a);
+                    outTris.Add(b);
+                    outTris.Add(d);
                 }
+                outTrisBySubmesh[s] = outTris;
+                totalTris += outTris.Count;
             }
 
-            var outTris = new List<int>(tris.Length / 2);
-            for (int t = 0; t + 2 < tris.Length; t += 3)
-            {
-                int a = Remap(cellIndex, verts[tris[t]], origin, inv);
-                int b = Remap(cellIndex, verts[tris[t + 1]], origin, inv);
-                int d = Remap(cellIndex, verts[tris[t + 2]], origin, inv);
-                if (a == b || b == d || a == d) continue;
-                outTris.Add(a);
-                outTris.Add(b);
-                outTris.Add(d);
-            }
-
-            if (outTris.Count < 3) return null;
+            if (totalTris < 3) return null;
 
             var mesh = new Mesh();
             mesh.indexFormat = outCount > 65000 ? IndexFormat.UInt32 : IndexFormat.UInt16;
@@ -532,39 +591,23 @@ namespace ARKON.Tools
             if (skinned)
             {
                 var outWeights = new BoneWeight[outCount];
-                var pairs = new List<KeyValuePair<int, float>>(8);
-                for (int i = 0; i < outCount; i++)
+                for (int c = 0; c < outCount; c++)
                 {
-                    pairs.Clear();
-                    foreach (var kv in boneAccum[i]) pairs.Add(kv);
-                    pairs.Sort((a, b) => b.Value.CompareTo(a.Value));
-
-                    var bw = new BoneWeight();
-                    float total = 0f;
-                    for (int p = 0; p < pairs.Count && p < 4; p++) total += pairs[p].Value;
-                    if (total <= 0f) total = 1f;
-
-                    if (pairs.Count > 0) { bw.boneIndex0 = pairs[0].Key; bw.weight0 = pairs[0].Value / total; }
-                    if (pairs.Count > 1) { bw.boneIndex1 = pairs[1].Key; bw.weight1 = pairs[1].Value / total; }
-                    if (pairs.Count > 2) { bw.boneIndex2 = pairs[2].Key; bw.weight2 = pairs[2].Value / total; }
-                    if (pairs.Count > 3) { bw.boneIndex3 = pairs[3].Key; bw.weight3 = pairs[3].Value / total; }
-                    outWeights[i] = bw;
+                    int rep = bestVertex[c];
+                    outWeights[c] = rep >= 0 ? boneWeights[rep] : default;
                 }
                 mesh.boneWeights = outWeights;
                 mesh.bindposes = src.bindposes;
             }
 
-            mesh.SetTriangles(outTris, 0, true);
+            mesh.subMeshCount = outTrisBySubmesh.Length;
+            for (int s = 0; s < outTrisBySubmesh.Length; s++)
+            {
+                mesh.SetTriangles(outTrisBySubmesh[s], s, true);
+            }
             mesh.RecalculateBounds();
             mesh.RecalculateTangents();
             return mesh;
-        }
-
-        private static void AddBone(Dictionary<int, float> map, int bone, float weight)
-        {
-            if (weight <= 0f || bone < 0) return;
-            map.TryGetValue(bone, out float cur);
-            map[bone] = cur + weight;
         }
 
         private static long CellKey(Vector3 v, Vector3 origin, float inv)

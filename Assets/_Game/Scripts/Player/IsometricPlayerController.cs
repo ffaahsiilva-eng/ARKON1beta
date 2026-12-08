@@ -92,6 +92,7 @@ namespace Survival2D.Player
         private Collider playerCollider;
         private int ignoredBridgeCount;
         private Transform wingsSpineBone;
+        private Transform wingsVisualRoot;
         private Vector3 wingsSpineBaseScale = Vector3.one;
         private bool wingsSpineCached;
         private bool hasWingsEquipped;
@@ -224,20 +225,26 @@ namespace Survival2D.Player
             {
                 bool inSafe = SafeZone.IsInsideSafePlaza(transform.position, -0.15f);
                 hasWingsEquipped = EquipmentManager.Instance != null && EquipmentManager.Instance.HasWingsEquipped();
+
+                // Inside the safe plaza the hero walks like a normal character: the wings are stowed and
+                // the locomotion falls back to the grounded walk instead of the flying cycle.
+                bool wingsActive = hasWingsEquipped && !inSafe;
+                SetWingsVisible(wingsActive);
+
                 heroAnimator.SetBool(InSafeHash, inSafe);
                 heroAnimator.SetBool(HasWeaponHash, Survival2D.UI.ArkonInventoryWindow.IsSwordEquipped);
-                heroAnimator.SetBool(HasWingsHash, hasWingsEquipped);
+                heroAnimator.SetBool(HasWingsHash, wingsActive);
                 Vector3 v = rb.linearVelocity;
                 bool isBlocking = playerHealth != null && playerHealth.IsBlocking;
                 HeroWingFlapAnimator.IsBlockingPose = isBlocking;
                 float horizSpeed = (attackMoveLockTimer > 0f || isBlocking) ? 0f : new Vector2(v.x, v.z).magnitude;
                 heroAnimator.SetFloat(SpeedHash, horizSpeed, (attackMoveLockTimer > 0f || isBlocking) ? 0.01f : 0.08f, Time.deltaTime);
 
-                bool isWalking = horizSpeed > 0.25f && !isDashing && !isBlocking && Time.timeScale > 0f && !hasWingsEquipped;
+                bool isWalking = horizSpeed > 0.25f && !isDashing && !isBlocking && Time.timeScale > 0f && !wingsActive;
                 UpdateFootstepSource(safeFootstepSource, isWalking && inSafe);
                 UpdateFootstepSource(wildFootstepSource, isWalking && !inSafe);
 
-                if (hasWingsEquipped && !isDashing && !isBlocking && attackMoveLockTimer <= 0f && heroAnimator.HasState(0, FlyingStateHash))
+                if (wingsActive && !isDashing && !isBlocking && attackMoveLockTimer <= 0f && heroAnimator.HasState(0, FlyingStateHash))
                 {
                     var cur = heroAnimator.GetCurrentAnimatorStateInfo(0);
                     var nxt = heroAnimator.GetNextAnimatorStateInfo(0);
@@ -356,11 +363,33 @@ namespace Survival2D.Player
             }
 
             ApplyWingsBreathing();
-            if (playerRoundShadow != null && playerRoundShadow.activeSelf && hasWingsEquipped && !isInWater)
+            if (playerRoundShadow != null && playerRoundShadow.activeSelf && hasWingsEquipped && !isInWater &&
+                !SafeZone.IsInsideSafePlaza(transform.position, -0.15f))
             {
                 float shadowY = (isOnBridge ? currentBridgeY : 0f) + 0.02f;
                 Vector3 sp = playerRoundShadow.transform.position;
                 playerRoundShadow.transform.position = new Vector3(sp.x, shadowY, sp.z);
+            }
+        }
+
+        private void SetWingsVisible(bool visible)
+        {
+            if (wingsVisualRoot == null)
+            {
+                wingsVisualRoot = transform.Find("WingsAttachPivot");
+                if (wingsVisualRoot == null)
+                {
+                    foreach (var t in GetComponentsInChildren<Transform>(true))
+                    {
+                        if (t.name == "WingsAttachPivot") { wingsVisualRoot = t; break; }
+                    }
+                }
+                if (wingsVisualRoot == null) return; // wings not attached yet; try again next frame
+            }
+
+            if (wingsVisualRoot.gameObject.activeSelf != visible)
+            {
+                wingsVisualRoot.gameObject.SetActive(visible);
             }
         }
 
@@ -633,7 +662,7 @@ namespace Survival2D.Player
 
             bool inSafe = SafeZone.IsInsideSafePlaza(transform.position, -0.15f);
             float activeSpeed = inSafe
-                ? moveSpeed * 0.56f
+                ? moveSpeed * 0.68f
                 : moveSpeed * (isSprinting ? sprintSpeedMultiplier : 1f);
             if (isInWater) activeSpeed *= 0.72f;
             if (playerHealth != null && playerHealth.IsBlocking)
@@ -641,7 +670,7 @@ namespace Survival2D.Player
                 rb.linearVelocity = new Vector3(0f, rb.linearVelocity.y, 0f);
                 return;
             }
-            if (isOnBridge || hasWingsEquipped)
+            if (isOnBridge || (hasWingsEquipped && !SafeZone.IsInsideSafePlaza(transform.position, -0.15f)))
             {
                 rb.linearVelocity = new Vector3(moveInput.x * activeSpeed, 0f, moveInput.z * activeSpeed);
             }
@@ -653,7 +682,8 @@ namespace Survival2D.Player
 
         private void ReadMoveInput()
         {
-            if (hasWingsEquipped && !isInWater)
+            bool hoverWithWings = hasWingsEquipped && !isInWater && !SafeZone.IsInsideSafePlaza(transform.position, -0.15f);
+            if (hoverWithWings)
             {
                 rb.useGravity = false;
                 if (playerHealth != null && playerHealth.IsBlocking)

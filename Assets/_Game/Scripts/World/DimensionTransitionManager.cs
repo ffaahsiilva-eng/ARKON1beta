@@ -480,11 +480,11 @@ namespace Survival2D.World
         {
             return dim switch
             {
-                GameDimension.BosqueAurelia => ("BOSQUE DE AURELIA", "DimensÃ£o Sul â€¢ Nv. Recomendado 2"),
-                GameDimension.TerrasErmas => ("TERRAS ERMAS DE ARKON", "DimensÃ£o Norte â€¢ Nv. Recomendado 3+"),
-                GameDimension.MargemLago => ("MARGEM DO LAGO", "DimensÃ£o Leste â€¢ Nv. Recomendado 2"),
-                GameDimension.EstradaValenfort => ("ESTRADA DE VALENFORT", "DimensÃ£o Oeste â€¢ Nv. Recomendado 1"),
-                _ => ("PEDRA-CLARA", "Cidade Segura â€¢ Zona Central"),
+                GameDimension.BosqueAurelia => ("BOSQUE DE AURELIA", "Dimensão Sul • Nv. Recomendado 2"),
+                GameDimension.TerrasErmas => ("TERRAS ERMAS DE ARKON", "Dimensão Norte • Nv. Recomendado 3+"),
+                GameDimension.MargemLago => ("MARGEM DO LAGO", "Dimensão Leste • Nv. Recomendado 2"),
+                GameDimension.EstradaValenfort => ("ESTRADA DE VALENFORT", "Dimensão Oeste • Nv. Recomendado 1"),
+                _ => ("PEDRA-CLARA", "Cidade Segura • Zona Central"),
             };
         }
     }

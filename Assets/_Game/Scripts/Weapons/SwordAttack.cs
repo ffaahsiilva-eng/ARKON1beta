@@ -397,6 +397,8 @@ namespace Survival2D.Weapons
 
         private IEnumerator DrawSlashArc(Vector3 forward, Vector3 origin)
         {
+            if (slashLineRenderer == null) yield break;
+
             slashLineRenderer.enabled = true;
             slashLineRenderer.widthCurve = new AnimationCurve(
                 new Keyframe(0f, slashWidth * 0.3f),
@@ -443,18 +445,28 @@ namespace Survival2D.Weapons
 
         private void SetupLineRenderer()
         {
-            slashLineRenderer = gameObject.AddComponent<LineRenderer>();
+            if (slashLineRenderer == null)
+            {
+                slashLineRenderer = GetComponent<LineRenderer>();
+                if (slashLineRenderer == null) slashLineRenderer = gameObject.AddComponent<LineRenderer>();
+            }
+
             slashLineRenderer.useWorldSpace = true;
             slashLineRenderer.numCapVertices = 4;
             slashLineRenderer.numCornerVertices = 4;
+            slashLineRenderer.positionCount = 0;
+            slashLineRenderer.textureMode = LineTextureMode.Stretch;
 
             Shader unlitShader = Shader.Find("Universal Render Pipeline/Unlit");
             if (unlitShader == null) unlitShader = Shader.Find("Sprites/Default");
 
-            var mat = new Material(unlitShader);
-            mat.SetColor("_BaseColor", slashColorStart * 1.8f);
-            mat.color = slashColorStart * 1.8f;
-            slashLineRenderer.material = mat;
+            if (slashLineRenderer.sharedMaterial == null && unlitShader != null)
+            {
+                var mat = new Material(unlitShader);
+                if (mat.HasProperty("_BaseColor")) mat.SetColor("_BaseColor", slashColorStart * 1.8f);
+                mat.color = slashColorStart * 1.8f;
+                slashLineRenderer.sharedMaterial = mat;
+            }
             slashLineRenderer.enabled = false;
         }
 
