@@ -182,6 +182,10 @@ namespace Survival2D.Player
                 {
                     heroAnimator.gameObject.AddComponent<OpenSwordArcModifier>();
                 }
+
+                // The locomotion clips lean the body on their own; the fixer keeps the hero upright
+                // while it is inside the safe plaza.
+                HeroPostureFixer.Attach(gameObject);
             }
             else if (heroAnim != null)
             {

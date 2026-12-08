@@ -50,14 +50,14 @@ Material:
     - _WindStrength: 0
     - _WingFlutter: 0.055
     - _WingFlutterFreq: 6.5
-    - _WingFlutterPhase: 4.0235925
+    - _WingFlutterPhase: 338.95233
     - _WingFlutterSpeed: 5.2
     - _WingSpan: 0.23345712
     - _WingTipHeight: 0.45921388
     - _WingTipTop: -0.039504386
     m_Colors:
     - _BaseColor: {r: 1, g: 1, b: 1, a: 1}
-    - _EmissionColor: {r: 2.2847104, g: 0.31985945, b: 0.10281197, a: 1.1423552}
+    - _EmissionColor: {r: 2.044541, g: 0.28623572, b: 0.092004344, a: 1.0222704}
     - _OutlineColor: {r: 0.03, g: 0.03, b: 0.05, a: 1}
     - _ShadowColor: {r: 0.36, g: 0.44, b: 0.66, a: 1}
   m_BuildTextureStacks: []

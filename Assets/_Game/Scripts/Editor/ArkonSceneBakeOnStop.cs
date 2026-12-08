@@ -170,6 +170,13 @@ namespace ARKON.Tools
             int materials = PersistRuntimeMaterials(holder);
             int meshes = PersistRuntimeMeshes(holder);
             int scripts = StripMissingScripts(holder);
+            int overlays = StripRuntimeOverlays(holder);
+
+            // The view-frustum culler disables out-of-camera grass, houses, trees and NPCs during play.
+            // Saving that state would make the snapshot — and the next session started from it — show
+            // bald patches all over the map, because the culler considers its entries visible and never
+            // re-enables a renderer it did not disable itself.
+            int revived = RestoreCulledRenderers(holder);
 
             try
             {
@@ -183,7 +190,8 @@ namespace ARKON.Tools
                 if (succeeded)
                 {
                     Debug.Log("[ArkonSceneBake] " + moved + " raizes capturadas em " + BakePrefabPath +
-                              " (" + materials + " materiais e " + scripts + " scripts invalidos ajustados)");
+                              " (" + materials + " materiais, " + revived + " renderers reativados, " +
+                              overlays + " overlays removidos e " + scripts + " scripts invalidos ajustados)");
                 }
                 else
                 {
@@ -202,6 +210,59 @@ namespace ARKON.Tools
         private const string MaterialFolder = BakeFolder + "/Materials";
         private const string TextureFolder = BakeFolder + "/Textures";
         private const string MeshFolder = BakeFolder + "/Meshes";
+
+        /// <summary>
+        /// Removes the runtime-generated screen overlays from the snapshot.
+        ///
+        /// The frustum culler builds "CameraFogOfViewCanvas" at play start with a Texture2D created in
+        /// memory. A prefab cannot hold that texture, so the saved RawImage falls back to the white
+        /// default texture and the edit-mode Game view shows nothing but a white rectangle. The canvas
+        /// is rebuilt every time the game starts, so it does not belong in the snapshot.
+        /// </summary>
+        private static int StripRuntimeOverlays(GameObject holder)
+        {
+            int removed = 0;
+            var canvases = holder.GetComponentsInChildren<Canvas>(true);
+            for (int i = 0; i < canvases.Length; i++)
+            {
+                var canvas = canvases[i];
+                if (canvas == null) continue;
+                if (canvas.name != "CameraFogOfViewCanvas") continue;
+                UnityEngine.Object.DestroyImmediate(canvas.gameObject);
+                removed++;
+            }
+            return removed;
+        }
+
+        /// <summary>
+        /// Turns back on every renderer the frustum culler switched off during the play session.
+        /// The culler tracks grass, houses, trees, walls and NPCs and only touches them again when the
+        /// frustum state changes, so a renderer saved as disabled stays invisible forever.
+        /// </summary>
+        private static int RestoreCulledRenderers(GameObject holder)
+        {
+            int revived = 0;
+            var renderers = holder.GetComponentsInChildren<Renderer>(true);
+            for (int i = 0; i < renderers.Length; i++)
+            {
+                var r = renderers[i];
+                if (r == null || r.enabled) continue;
+                if (!IsUnderCulledProp(r.transform)) continue;
+                r.enabled = true;
+                revived++;
+            }
+            return revived;
+        }
+
+        private static bool IsUnderCulledProp(Transform t)
+        {
+            for (Transform current = t; current != null; current = current.parent)
+            {
+                if (Survival2D.Core.CameraViewCullerAndFog.IsCullablePropName(current.name)) return true;
+                if (current.name == SnapshotRootName) return false;
+            }
+            return false;
+        }
 
         /// <summary>
         /// Copies every material (and its in-memory textures) that play mode created into real assets,

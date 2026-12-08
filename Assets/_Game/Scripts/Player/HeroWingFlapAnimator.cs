@@ -11,6 +11,7 @@ namespace Survival2D.Player
     /// apart at the spine (rotating the whole pair around that line, or pitching it forward, only made
     /// the wings swing back and forth over the shoulders).
     /// </summary>
+    [DefaultExecutionOrder(150)]
     public class HeroWingFlapAnimator : MonoBehaviour
     {
         public static float CurrentFlapEased { get; private set; }
@@ -97,7 +98,7 @@ namespace Survival2D.Player
             }
         }
 
-        private void Update()
+        private void LateUpdate()
         {
             if (!initialized || (leftWing == null && rightWing == null)) return;
 

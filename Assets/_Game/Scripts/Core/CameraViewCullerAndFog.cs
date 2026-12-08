@@ -177,10 +177,19 @@ namespace Survival2D.Core
                 if (e == null) continue;
                 if (!trackedObjects.Add(e.gameObject)) continue;
 
+                var enemyRenderers = e.GetComponentsInChildren<Renderer>(true);
+                // Entry starts as visible, so put the renderers in that state too. A renderer left
+                // disabled by a previous cull (or captured that way in the scene bake) would otherwise
+                // never be turned back on, because "visible == CurrentlyVisible" short-circuits.
+                for (int r = 0; r < enemyRenderers.Length; r++)
+                {
+                    if (enemyRenderers[r] != null) enemyRenderers[r].enabled = true;
+                }
+
                 entries.Add(new CullEntry
                 {
                     Root = e.transform,
-                    Renderers = e.GetComponentsInChildren<Renderer>(true),
+                    Renderers = enemyRenderers,
                     Canvases = e.GetComponentsInChildren<Canvas>(true),
                     IsDynamic = true,
                     CurrentlyVisible = true
@@ -214,6 +223,13 @@ namespace Survival2D.Core
                 if (!hasBounds) continue;
 
                 b.Expand(FrustumPadding);
+                // Same reason as the dynamic entries: an entry is treated as already visible, so the
+                // renderers have to be enabled at scan time or they stay invisible for the whole run.
+                for (int r = 0; r < renderers.Length; r++)
+                {
+                    if (renderers[r] != null) renderers[r].enabled = true;
+                }
+
                 entries.Add(new CullEntry
                 {
                     Root = t,
@@ -226,7 +242,7 @@ namespace Survival2D.Core
             }
         }
 
-        private static bool IsCullablePropName(string n)
+        public static bool IsCullablePropName(string n)
         {
             return n.StartsWith("CartoonGrass_")
                 || n.StartsWith("MedievalHouse_")
