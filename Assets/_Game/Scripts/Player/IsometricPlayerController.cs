@@ -646,7 +646,7 @@ namespace Survival2D.Player
                 return;
             }
 
-            if (hasWingsEquipped && !isInWater)
+            if (hasWingsEquipped && !isInWater && !SafeZone.IsInsideSafePlaza(transform.position, -0.15f))
             {
                 rb.useGravity = false;
                 if (playerHealth != null && playerHealth.IsBlocking)
