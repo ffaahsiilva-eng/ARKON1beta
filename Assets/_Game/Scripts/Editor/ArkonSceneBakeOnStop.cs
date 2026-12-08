@@ -9,18 +9,19 @@ using UnityEngine.SceneManagement;
 namespace ARKON.Tools
 {
     /// <summary>
-    /// Keeps the editor scene in sync with the game.
+    /// Keeps the editor view showing the game exactly as it was when play mode stopped.
     ///
-    /// Almost everything in ARKON is built at runtime (CartoonStyleApplier builds the plaza, grass,
-    /// roads, lamp posts; IsometricSpawner spawns the enemies/NPCs), so when play mode stops the saved
-    /// scene no longer shows what the player just saw.
+    /// Everything in ARKON is assembled at runtime (CartoonStyleApplier builds the plaza, grass, roads,
+    /// lamp posts and restyles the ground; IsometricSpawner spawns the enemies; the HUD/portrait/bars
+    /// live in a DontDestroyOnLoad scene), so the saved scene used to look nothing like the game.
     ///
-    /// This tool fixes that: while play mode is running it remembers which scene roots already exist in
-    /// the saved scene, on exiting play mode it saves every root that was created at runtime into
-    /// Assets/_Game/SceneBake/ArkonRuntimeBake.prefab, and when back in edit mode it replaces the
-    /// "RuntimeSnapshot" instance inside HadesStyle.unity with that bake and saves the scene.
+    /// On stop, the whole play-mode hierarchy - main scene roots, runtime roots and DontDestroyOnLoad
+    /// roots - is saved into Assets/_Game/SceneBake/ArkonRuntimeBake.prefab. The scene then deactivates
+    /// its own roots and instantiates that bake as "RuntimeSnapshot", so the Scene and Game views show
+    /// the game as it was: arena, NPCs, player, HUD, everything.
     ///
-    /// Result: press Stop and the Scene view shows the arena exactly as the game left it.
+    /// Right before the next Play the snapshot is removed and the original roots are re-enabled (and the
+    /// scene saved), so the running game never renders duplicated geometry.
     ///
     /// Toggle: ARKON/Cena/Sincronizar cena ao parar o Play  (on by default)
     /// </summary>
@@ -33,16 +34,14 @@ namespace ARKON.Tools
         private const string SnapshotRootName = "RuntimeSnapshot";
 
         private const string PrefEnabled = "ArkonSceneBake.Enabled";
-        private const string PrefBaseRoots = "ArkonSceneBake.BaseRoots";
         private const string PrefPending = "ArkonSceneBake.Pending";
-        private const string PrefSkipHint = "ArkonSceneBake.Skip";
+        private const string PrefBaseStates = "ArkonSceneBake.BaseStates";
 
         static ArkonSceneBakeOnStop()
         {
             EditorApplication.playModeStateChanged += OnPlayModeChanged;
         }
 
-        /// <summary>Enabled by default; stored in EditorPrefs so it survives domain reloads.</summary>
         private static bool Enabled
         {
             get => EditorPrefs.GetBool(PrefEnabled, true);
@@ -63,6 +62,19 @@ namespace ARKON.Tools
             return true;
         }
 
+        [MenuItem("ARKON/Cena/Atualizar cena com o estado do jogo agora", priority = 21)]
+        private static void ApplyNow()
+        {
+            ApplyBakeToScene();
+        }
+
+        [MenuItem("ARKON/Cena/Remover snapshot da cena", priority = 22)]
+        private static void RemoveNow()
+        {
+            RestoreSceneRoots();
+            EditorPrefs.SetBool(PrefPending, false);
+        }
+
         private static void OnPlayModeChanged(PlayModeStateChange state)
         {
             if (!Enabled) return;
@@ -70,16 +82,12 @@ namespace ARKON.Tools
             switch (state)
             {
                 case PlayModeStateChange.ExitingEditMode:
-                    // Captured before the game builds anything, so the list holds only the roots that
-                    // are already saved in HadesStyle.unity.
-                    RememberBaseRoots();
-                    // The baked snapshot is only there for the editor view; drop it before playing so it
-                    // never doubles the procedural content inside the running game.
-                    DropSnapshotFromScene(markDirty: false);
+                    // Never let the snapshot into the running game.
+                    RestoreSceneRoots();
                     break;
 
                 case PlayModeStateChange.ExitingPlayMode:
-                    CaptureRuntimeRoots();
+                    CaptureWholeGame();
                     break;
 
                 case PlayModeStateChange.EnteredEditMode:
@@ -88,62 +96,67 @@ namespace ARKON.Tools
             }
         }
 
-        /// <summary>Roots that already exist in the saved scene — these must not be duplicated by the bake.</summary>
-        private static void RememberBaseRoots()
+        // ------------------------------------------------------------------ capture
+
+        private static void CaptureWholeGame()
         {
-            var scene = SceneManager.GetActiveScene();
-            var names = new List<string>();
-            foreach (var root in scene.GetRootGameObjects())
-            {
-                if (root.name == SnapshotRootName) continue;
-                names.Add(root.name);
-            }
-            EditorPrefs.SetString(PrefBaseRoots, string.Join("|", names));
-        }
-
-        private static void CaptureRuntimeRoots()
-        {
-            var scene = SceneManager.GetActiveScene();
-            if (scene.name != Path.GetFileNameWithoutExtension(ScenePath))
-            {
-                EditorPrefs.SetBool(PrefPending, false);
-                return;
-            }
-
-            var baseRoots = new HashSet<string>(
-                EditorPrefs.GetString(PrefBaseRoots, string.Empty).Split(new[] { '|' }, StringSplitOptions.RemoveEmptyEntries));
-
-            var runtimeRoots = new List<GameObject>();
-            foreach (var root in scene.GetRootGameObjects())
-            {
-                if (root.name == SnapshotRootName) continue;
-                if (baseRoots.Contains(root.name)) continue;
-                if (root.name.StartsWith("~")) continue;
-                runtimeRoots.Add(root);
-            }
-
-            if (runtimeRoots.Count == 0)
+            var active = SceneManager.GetActiveScene();
+            if (active.name != Path.GetFileNameWithoutExtension(ScenePath))
             {
                 EditorPrefs.SetBool(PrefPending, false);
                 return;
             }
 
             var holder = new GameObject(SnapshotRootName);
-            foreach (var root in runtimeRoots)
+            int moved = 0;
+
+            for (int i = 0; i < SceneManager.sceneCount; i++)
             {
-                if (root == null) continue;
-                root.transform.SetParent(holder.transform, true);
+                var scene = SceneManager.GetSceneAt(i);
+                if (!scene.isLoaded) continue;
+
+                foreach (var root in scene.GetRootGameObjects())
+                {
+                    if (root == null || root == holder) continue;
+                    if (root.name == SnapshotRootName) continue;
+                    // The loading overlay is not part of the game world.
+                    if (root.name.IndexOf("LoadingScreen", StringComparison.OrdinalIgnoreCase) >= 0) continue;
+                    try
+                    {
+                        root.transform.SetParent(holder.transform, true);
+                        moved++;
+                    }
+                    catch (Exception e)
+                    {
+                        Debug.LogWarning("[ArkonSceneBake] nao foi possivel mover '" + root.name + "': " + e.Message);
+                    }
+                }
+            }
+
+            if (moved == 0)
+            {
+                UnityEngine.Object.DestroyImmediate(holder);
+                EditorPrefs.SetBool(PrefPending, false);
+                return;
             }
 
             try
             {
                 if (!Directory.Exists(BakeFolder)) Directory.CreateDirectory(BakeFolder);
 
-                // Saving an asset while leaving play mode is allowed, but it can fail if the project is
-                // busy; the try/catch keeps play mode exit from ever being blocked by this tool.
+                // Saving an asset while leaving play mode is supported; the try/catch guarantees that a
+                // failure here can never block the play mode exit itself.
                 PrefabUtility.SaveAsPrefabAsset(holder, BakePrefabPath, out bool succeeded);
                 EditorPrefs.SetBool(PrefPending, succeeded);
-                if (!succeeded) Debug.LogWarning("[ArkonSceneBake] nao foi possivel salvar o bake da cena.");
+
+                if (succeeded)
+                {
+                    Debug.Log("[ArkonSceneBake] " + moved + " raizes capturadas em " + BakePrefabPath);
+                }
+                else
+                {
+                    Debug.LogWarning("[ArkonSceneBake] nao foi possivel salvar o bake da cena.");
+                }
             }
             catch (Exception e)
             {
@@ -151,6 +164,8 @@ namespace ARKON.Tools
                 Debug.LogWarning("[ArkonSceneBake] falha ao capturar a cena: " + e.Message);
             }
         }
+
+        // ------------------------------------------------------------------ apply
 
         private static void ApplyBakeToScene()
         {
@@ -162,7 +177,18 @@ namespace ARKON.Tools
             var prefab = AssetDatabase.LoadAssetAtPath<GameObject>(BakePrefabPath);
             if (prefab == null) return;
 
-            DropSnapshotFromScene(markDirty: false);
+            RemoveSnapshotObjects();
+
+            // Hide the scene's own roots so the baked game is what the editor shows, and remember which
+            // of them were already inactive so the restore step puts everything back exactly as it was.
+            var states = new List<string>();
+            foreach (var root in scene.GetRootGameObjects())
+            {
+                if (root == null || root.name == SnapshotRootName) continue;
+                states.Add(root.name + "|" + (root.activeSelf ? "1" : "0"));
+                if (root.activeSelf) root.SetActive(false);
+            }
+            EditorPrefs.SetString(PrefBaseStates, string.Join(";", states));
 
             var instance = (GameObject)PrefabUtility.InstantiatePrefab(prefab, scene);
             instance.name = SnapshotRootName;
@@ -171,23 +197,59 @@ namespace ARKON.Tools
             EditorSceneManager.SaveScene(scene);
             AssetDatabase.Refresh();
 
-            Debug.Log("[ArkonSceneBake] cena atualizada com o estado do jogo. Instancias: " + instance.transform.childCount);
+            Debug.Log("[ArkonSceneBake] cena atualizada com o jogo parado. Objetos: " + instance.transform.childCount);
         }
 
-        private static void DropSnapshotFromScene(bool markDirty)
+        /// <summary>Removes the snapshot and re-enables everything the scene had before the bake.</summary>
+        private static void RestoreSceneRoots()
         {
             var scene = SceneManager.GetActiveScene();
+            bool changed = false;
+
+            foreach (var root in scene.GetRootGameObjects())
+            {
+                if (root != null && root.name == SnapshotRootName)
+                {
+                    UnityEngine.Object.DestroyImmediate(root);
+                    changed = true;
+                }
+            }
+
+            string states = EditorPrefs.GetString(PrefBaseStates, string.Empty);
+            if (!string.IsNullOrEmpty(states))
+            {
+                foreach (string entry in states.Split(';'))
+                {
+                    int bar = entry.LastIndexOf('|');
+                    if (bar <= 0) continue;
+
+                    string name = entry.Substring(0, bar);
+                    bool active = entry[bar + 1] == '1';
+
+                    foreach (var root in scene.GetRootGameObjects())
+                    {
+                        if (root == null || root.name != name) continue;
+                        if (root.activeSelf != active) { root.SetActive(active); changed = true; }
+                        break;
+                    }
+                }
+                EditorPrefs.DeleteKey(PrefBaseStates);
+            }
+
+            if (changed && scene.isLoaded)
+            {
+                EditorSceneManager.MarkSceneDirty(scene);
+                EditorSceneManager.SaveScene(scene);
+            }
+        }
+
+        private static void RemoveSnapshotObjects()
+        {
+            var scene = EditorSceneManager.GetActiveScene();
             foreach (var root in scene.GetRootGameObjects())
             {
                 if (root != null && root.name == SnapshotRootName) UnityEngine.Object.DestroyImmediate(root);
             }
-            if (markDirty) EditorSceneManager.MarkSceneDirty(scene);
-        }
-
-        [MenuItem("ARKON/Cena/Atualizar cena com o estado do jogo agora", priority = 21)]
-        private static void ApplyNow()
-        {
-            ApplyBakeToScene();
         }
 
         public static void EnableBatch()
