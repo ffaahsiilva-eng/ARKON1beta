@@ -182,10 +182,6 @@ namespace Survival2D.Player
                 {
                     heroAnimator.gameObject.AddComponent<OpenSwordArcModifier>();
                 }
-
-                // The locomotion clips lean the body on their own; the fixer keeps the hero upright
-                // while it is inside the safe plaza.
-                HeroPostureFixer.Attach(gameObject);
             }
             else if (heroAnim != null)
             {
@@ -445,7 +441,7 @@ namespace Survival2D.Player
             }
             if (!wingsSpineCached || wingsSpineBone == null) return;
 
-            if (hasWingsEquipped)
+            if (hasWingsEquipped && !SafeZone.IsInsideSafePlaza(transform.position, -0.15f))
             {
                 float breath = Mathf.Sin(Time.time * 2.4f);
                 float sx = 1f + breath * 0.026f;

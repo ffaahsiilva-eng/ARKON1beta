@@ -178,6 +178,23 @@ namespace ARKON.Tools
             // re-enables a renderer it did not disable itself.
             int revived = RestoreCulledRenderers(holder);
 
+            // A session started from a scene that was saved in the baked state (roots still hidden in the
+            // file, with no saved EditorPrefs to restore them) builds almost nothing. Saving that would
+            // replace the good snapshot with an empty one, and every later session would start from it:
+            // the game then runs with no camera and no player. Only accept a capture that actually has
+            // the game in it.
+            var captureCameras = holder.GetComponentsInChildren<Camera>(true);
+            var captureRenderers = holder.GetComponentsInChildren<Renderer>(true);
+            if (captureCameras.Length == 0 || captureRenderers.Length < 100)
+            {
+                UnityEngine.Object.DestroyImmediate(holder);
+                EditorPrefs.SetBool(PrefPending, false);
+                Debug.LogWarning("[ArkonSceneBake] captura ignorada: a sessao nao montou o jogo (" + moved +
+                                 " raizes, " + captureCameras.Length + " cameras, " +
+                                 captureRenderers.Length + " renderers). Bake anterior mantido.");
+                return;
+            }
+
             try
             {
                 if (!Directory.Exists(BakeFolder)) Directory.CreateDirectory(BakeFolder);
@@ -455,10 +472,25 @@ namespace ARKON.Tools
             // Hide the scene's own roots so the baked game is what the editor shows, and remember which
             // of them were already inactive so the restore step puts everything back exactly as it was.
             var states = new List<string>();
+            bool anyActive = false;
             foreach (var root in scene.GetRootGameObjects())
             {
                 if (root == null || root.name == SnapshotRootName) continue;
                 states.Add(root.name + "|" + (root.activeSelf ? "1" : "0"));
+                if (root.activeSelf) anyActive = true;
+            }
+
+            if (!anyActive)
+            {
+                // Nothing in the scene is on: this is not a game view worth freezing, and saving these
+                // states would leave the next Play with an empty world.
+                Debug.LogWarning("[ArkonSceneBake] cena sem raizes ativas; snapshot nao aplicado.");
+                return;
+            }
+
+            foreach (var root in scene.GetRootGameObjects())
+            {
+                if (root == null || root.name == SnapshotRootName) continue;
                 if (root.activeSelf) root.SetActive(false);
             }
             EditorPrefs.SetString(PrefBaseStates, string.Join(";", states));
@@ -531,13 +563,23 @@ namespace ARKON.Tools
             string states = EditorPrefs.GetString(PrefBaseStates, string.Empty);
             if (!string.IsNullOrEmpty(states))
             {
+                // A list where every entry is "hidden" is not a real saved state: it means the bake was
+                // taken from a session that had already lost its roots (and then wrote them all back as
+                // inactive). Restoring it would keep the game switched off forever.
+                bool anyVisible = false;
+                foreach (string entry in states.Split(';'))
+                {
+                    int bar = entry.LastIndexOf('|');
+                    if (bar > 0 && entry[bar + 1] == '1') { anyVisible = true; break; }
+                }
+
                 foreach (string entry in states.Split(';'))
                 {
                     int bar = entry.LastIndexOf('|');
                     if (bar <= 0) continue;
 
                     string name = entry.Substring(0, bar);
-                    bool active = entry[bar + 1] == '1';
+                    bool active = anyVisible && entry[bar + 1] == '1';
 
                     foreach (var root in scene.GetRootGameObjects())
                     {
@@ -547,6 +589,19 @@ namespace ARKON.Tools
                     }
                 }
                 EditorPrefs.DeleteKey(PrefBaseStates);
+            }
+            else
+            {
+                // The remembered states only live in EditorPrefs, so they are gone after an editor
+                // restart or a fresh checkout - while the scene on disk may still be saved in the
+                // baked state, with its real roots hidden. Left alone, Play then starts an empty
+                // scene (no camera, no player, "no audio listeners" every frame). With nothing to
+                // restore, turn every root back on so the game is built as usual.
+                foreach (var root in scene.GetRootGameObjects())
+                {
+                    if (root == null || root.name == SnapshotRootName) continue;
+                    if (!root.activeSelf) { root.SetActive(true); changed = true; }
+                }
             }
 
             if (changed && scene.isLoaded)

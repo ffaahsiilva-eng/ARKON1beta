@@ -158,6 +158,13 @@ namespace Survival2D.Player
 
             Quaternion torsoLocal = Quaternion.Inverse(root.rotation) * torso.rotation;
             Quaternion lean = torsoLocal * Quaternion.Inverse(torsoBindRotation);
+
+            // Keep the forward/back and side tilt, drop the twist. The idle turns the chest to look
+            // around, and following that yaw swings one wing forward and the other back — which reads
+            // as the pair sitting crooked on the back from the isometric camera.
+            Vector3 tilt = lean.eulerAngles;
+            lean = Quaternion.Euler(Mathf.DeltaAngle(0f, tilt.x), 0f, Mathf.DeltaAngle(0f, tilt.z));
+
             lean = Quaternion.Slerp(Quaternion.identity, lean, 0.45f);
             lean = Quaternion.RotateTowards(Quaternion.identity, lean, 24f);
 
