@@ -55,7 +55,6 @@ namespace ARKON.Tools
             { "CartoonTree_Tripo", 20_000 },
             { "CartoonHouse_Tripo", 20_000 },
             { "Player_Sword", 60_000 },
-            { "CharInicial", 60_000 },
             { "Npc_CapitaoRowan", 30_000 },
             { "Npc_MercadoraElara", 30_000 },
             { "Npc_FerreiroBorin", 10_000 },

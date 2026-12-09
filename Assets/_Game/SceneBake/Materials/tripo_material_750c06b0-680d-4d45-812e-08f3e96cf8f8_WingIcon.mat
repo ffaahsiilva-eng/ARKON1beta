@@ -38,6 +38,13 @@ Material:
     - _Cutoff: 0.5
     - _EmissionBoost: 2.4
     - _FadeAlpha: 1
+    - _HemBottomY: 0.3
+    - _HemFlutter: 0
+    - _HemFlutterFreq: 9
+    - _HemFlutterPhase: 0
+    - _HemFlutterSpeed: 4
+    - _HemRadiusMin: 0.2
+    - _HemTopY: 1
     - _OutlineWidth: 0.012
     - _RampSmooth: 0.16
     - _RampThreshold: 0.32
@@ -59,6 +66,8 @@ Material:
     m_Colors:
     - _BaseColor: {r: 1, g: 1, b: 1.05, a: 1}
     - _EmissionColor: {r: 2, g: 0.28, b: 0.09, a: 1}
+    - _HemCenter: {r: 0, g: 0, b: 0, a: 0}
+    - _HemTrailDir: {r: 0, g: 0, b: -1, a: 0}
     - _OutlineColor: {r: 0.03, g: 0.02, b: 0.03, a: 1}
     - _ShadowColor: {r: 0.42, g: 0.4, b: 0.62, a: 1}
   m_BuildTextureStacks: []

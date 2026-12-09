@@ -14,6 +14,8 @@ namespace Survival2D.UI
         private GameObject hudRoot;
         private Text levelText;
         private Text nameText;
+        private Text xpText;
+        private Image xpFill;
         private int lastScore;
 
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.AfterSceneLoad)]
@@ -99,34 +101,76 @@ namespace Survival2D.UI
             levelText = CreateText("LiveLevelText", hudRoot.transform, "Nv. 1", 13, FontStyle.Bold, new Color(0.98f, 0.90f, 0.62f, 1f));
             levelText.horizontalOverflow = HorizontalWrapMode.Overflow;
             levelText.verticalOverflow = VerticalWrapMode.Overflow;
-            levelText.rectTransform.anchorMin = new Vector2(0.320f, 0.390f);
-            levelText.rectTransform.anchorMax = new Vector2(0.402f, 0.620f);
+            levelText.rectTransform.anchorMin = new Vector2(0.322f, 0.400f);
+            levelText.rectTransform.anchorMax = new Vector2(0.404f, 0.600f);
             levelText.rectTransform.offsetMin = Vector2.zero;
             levelText.rectTransform.offsetMax = Vector2.zero;
             var lvlShadow = levelText.gameObject.AddComponent<Shadow>();
             lvlShadow.effectColor = Color.black;
             lvlShadow.effectDistance = new Vector2(1.5f, -1.5f);
 
-            // Live hero name directly centered inside the ornate nameplate
-            nameText = CreateText("LiveNameText", hudRoot.transform, "FabregasZ", 20, FontStyle.Bold, new Color(0.98f, 0.86f, 0.44f, 1f));
+            // Live hero name on the upper half of the ornate nameplate
+            nameText = CreateText("LiveNameText", hudRoot.transform, "FabregasZ", 19, FontStyle.Bold, new Color(0.98f, 0.86f, 0.44f, 1f));
             nameText.horizontalOverflow = HorizontalWrapMode.Overflow;
             nameText.verticalOverflow = VerticalWrapMode.Overflow;
-            nameText.rectTransform.anchorMin = new Vector2(0.425f, 0.435f);
-            nameText.rectTransform.anchorMax = new Vector2(0.900f, 0.635f);
+            nameText.rectTransform.anchorMin = new Vector2(0.450f, 0.520f);
+            nameText.rectTransform.anchorMax = new Vector2(0.930f, 0.700f);
             nameText.rectTransform.offsetMin = Vector2.zero;
             nameText.rectTransform.offsetMax = Vector2.zero;
             var nameShadow = nameText.gameObject.AddComponent<Shadow>();
             nameShadow.effectColor = Color.black;
             nameShadow.effectDistance = new Vector2(1.8f, -1.8f);
+
+            // Experience bar on the lower half of the nameplate: quiet, but it tells the player how
+            // close the next level is without opening any menu.
+            var barBgGo = new GameObject("XpBarBg");
+            barBgGo.transform.SetParent(hudRoot.transform, false);
+            var barBg = barBgGo.AddComponent<Image>();
+            barBg.color = new Color(0.07f, 0.05f, 0.04f, 0.90f);
+            barBg.raycastTarget = false;
+            barBg.rectTransform.anchorMin = new Vector2(0.468f, 0.398f);
+            barBg.rectTransform.anchorMax = new Vector2(0.795f, 0.478f);
+            barBg.rectTransform.offsetMin = Vector2.zero;
+            barBg.rectTransform.offsetMax = Vector2.zero;
+            var barOutline = barBgGo.AddComponent<Outline>();
+            barOutline.effectColor = new Color(0.70f, 0.50f, 0.16f, 0.85f);
+            barOutline.effectDistance = new Vector2(1f, -1f);
+
+            var fillGo = new GameObject("XpFill");
+            fillGo.transform.SetParent(barBgGo.transform, false);
+            xpFill = fillGo.AddComponent<Image>();
+            xpFill.color = new Color(0.99f, 0.72f, 0.18f, 1f);
+            xpFill.raycastTarget = false;
+            xpFill.type = Image.Type.Filled;
+            xpFill.fillMethod = Image.FillMethod.Horizontal;
+            xpFill.fillOrigin = 0;
+            xpFill.fillAmount = 0f;
+            xpFill.rectTransform.anchorMin = Vector2.zero;
+            xpFill.rectTransform.anchorMax = Vector2.one;
+            xpFill.rectTransform.offsetMin = new Vector2(1.5f, 1.5f);
+            xpFill.rectTransform.offsetMax = new Vector2(-1.5f, -1.5f);
+
+            xpText = CreateText("XpText", hudRoot.transform, "0 / 300 XP", 10, FontStyle.Bold, new Color(0.86f, 0.74f, 0.44f, 0.98f));
+            xpText.horizontalOverflow = HorizontalWrapMode.Overflow;
+            xpText.verticalOverflow = VerticalWrapMode.Overflow;
+            xpText.alignment = TextAnchor.MiddleLeft;
+            xpText.rectTransform.anchorMin = new Vector2(0.800f, 0.380f);
+            xpText.rectTransform.anchorMax = new Vector2(0.930f, 0.496f);
+            xpText.rectTransform.offsetMin = Vector2.zero;
+            xpText.rectTransform.offsetMax = Vector2.zero;
         }
 
         public void RefreshProfile()
         {
             int lvl = CharacterStats.Instance != null ? CharacterStats.Instance.Level : 1;
             string heroName = CharacterStats.Instance != null ? CharacterStats.Instance.GetHeroName() : "FabregasZ";
+            int xp = CharacterStats.Instance != null ? CharacterStats.Instance.currentXP : 0;
+            int xpNeeded = CharacterStats.Instance != null ? Mathf.Max(1, CharacterStats.Instance.xpToNextLevel) : 300;
 
             if (levelText != null) levelText.text = $"Nv. {lvl}";
             if (nameText != null) nameText.text = heroName;
+            if (xpText != null) xpText.text = $"{xp} / {xpNeeded} XP";
+            if (xpFill != null) xpFill.fillAmount = Mathf.Clamp01((float)xp / xpNeeded);
         }
 
         private static Text CreateText(string name, Transform parent, string text, int size, FontStyle style, Color color)

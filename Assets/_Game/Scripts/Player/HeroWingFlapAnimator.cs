@@ -33,10 +33,8 @@ namespace Survival2D.Player
         private Transform rightWing;
         private Transform torso;
         private Transform root;
-        private HeroPostureFixer postureFixer;
         private Quaternion torsoBindRotation = Quaternion.identity;
         private Quaternion basePivotRotation = Quaternion.identity;
-        private Vector3 basePivotPosition;
         private Quaternion bodyLean = Quaternion.identity;
         private Quaternion leftBaseRotation = Quaternion.identity;
         private Quaternion rightBaseRotation = Quaternion.identity;
@@ -64,7 +62,6 @@ namespace Survival2D.Player
             this.rightWing = rightWing;
             this.torso = torso;
             this.root = root;
-            postureFixer = root != null ? root.GetComponent<HeroPostureFixer>() : GetComponentInParent<HeroPostureFixer>();
             if (leftWing != null) leftBaseRotation = leftWing.localRotation;
             if (rightWing != null) rightBaseRotation = rightWing.localRotation;
 
@@ -74,7 +71,6 @@ namespace Survival2D.Player
             }
 
             basePivotRotation = transform.localRotation;
-            basePivotPosition = transform.localPosition;
 
             // The cloth flutter lives in the vertex shader and is fed by this clock, so the feathers
             // trail the beat instead of running on their own timeline.
@@ -149,32 +145,6 @@ namespace Survival2D.Player
                     if (mat != null) mat.SetFloat(WingFlutterPhaseId, phase);
                 }
             }
-
-            // The posture fixer turns the spine to stand the torso up, and the wings hang off the
-            // player root instead of the rig - without this they would stay behind and sit crooked.
-            // Applied last, around the exact waist point the fixer used.
-            ApplyPostureCorrection();
-        }
-
-        /// <summary>
-        /// Copies the posture correction onto the wing pivot so the pair travels with the levelled
-        /// torso. Rebuilt from the base pose every frame, so it never accumulates.
-        /// </summary>
-        private void ApplyPostureCorrection()
-        {
-            transform.localPosition = basePivotPosition;
-
-            if (postureFixer == null)
-            {
-                postureFixer = root != null ? root.GetComponent<HeroPostureFixer>() : GetComponentInParent<HeroPostureFixer>();
-            }
-            if (postureFixer == null || !postureFixer.HasCorrection) return;
-
-            Quaternion correction = postureFixer.LastCorrection;
-            Vector3 pivot = postureFixer.LastPivot;
-
-            transform.rotation = correction * transform.rotation;
-            transform.position = pivot + correction * (transform.position - pivot);
         }
 
         /// <summary>
@@ -186,16 +156,7 @@ namespace Survival2D.Player
         {
             if (torso == null || root == null) return;
 
-            // Measure the torso as the clip left it. The posture fixer is not animation: it levels the
-            // spine, and the wings pick that same rotation up afterwards (ApplyPostureCorrection). Using
-            // the corrected torso here would count it twice and tilt the pair past the back.
-            Quaternion torsoWorld = torso.rotation;
-            if (postureFixer != null && postureFixer.HasCorrection)
-            {
-                torsoWorld = Quaternion.Inverse(postureFixer.LastCorrection) * torsoWorld;
-            }
-
-            Quaternion torsoLocal = Quaternion.Inverse(root.rotation) * torsoWorld;
+            Quaternion torsoLocal = Quaternion.Inverse(root.rotation) * torso.rotation;
             Quaternion lean = torsoLocal * Quaternion.Inverse(torsoBindRotation);
 
             // Keep the forward/back and side tilt, drop the twist. The idle turns the chest to look

@@ -547,7 +547,7 @@ namespace Survival2D.UI
         /// gameplay-only passes; otherwise an item can render as a silhouette or not at all. Culling is
         /// turned off as well, so an icon can never disappear because its face ended up turned away.
         /// </summary>
-        private static void PrepareIconClone(GameObject root)
+        private static void PrepareIconClone(GameObject root, float outlineWidth = 0.010f)
         {
             if (root == null) return;
 
@@ -562,6 +562,13 @@ namespace Survival2D.UI
                 {
                     if (mats[m] == null) continue;
                     var mat = new Material(mats[m]);
+
+                    // The icon must read exactly like the character does in the world: cel bands, ink
+                    // outline and the same comic palette. Raw prefab materials (shield, potions) are
+                    // converted here; the sword already arrives stylised and is kept as is.
+                    Material toon = BuildIconToonMaterial(mat, outlineWidth);
+                    if (toon != null) mat = toon;
+
                     if (mat.HasProperty("_StencilRef")) mat.SetFloat("_StencilRef", 0f);
                     if (mat.HasProperty("_StencilComp")) mat.SetFloat("_StencilComp", (float)UnityEngine.Rendering.CompareFunction.Always);
                     if (mat.HasProperty("_StencilPass")) mat.SetFloat("_StencilPass", (float)UnityEngine.Rendering.StencilOp.Keep);
@@ -571,6 +578,45 @@ namespace Survival2D.UI
                 }
                 renderer.sharedMaterials = mats;
             }
+        }
+
+        /// <summary>
+        /// Converts a raw prefab material into the same cartoon shader the hero wears, carrying the
+        /// albedo texture and tint over. Materials that are already comic-toon are returned untouched.
+        /// </summary>
+        private static Material BuildIconToonMaterial(Material src, float outlineWidth)
+        {
+            if (src == null) return null;
+            Shader toon = Shader.Find("Survival2D/ComicToonURP");
+            if (toon == null) return null;
+            if (src.shader == toon) return src;
+
+            var mat = new Material(toon) { name = src.name + "_IconToon" };
+
+            Texture tex = null;
+            if (src.HasProperty("_BaseMap")) tex = src.GetTexture("_BaseMap");
+            if (tex == null && src.HasProperty("_MainTex")) tex = src.GetTexture("_MainTex");
+            if (tex == null && src.HasProperty("baseColorTexture")) tex = src.GetTexture("baseColorTexture");
+            if (tex == null) tex = src.mainTexture;
+            if (tex != null) mat.SetTexture("_BaseMap", tex);
+
+            Color baseColor = Color.white;
+            if (src.HasProperty("baseColorFactor")) baseColor *= src.GetColor("baseColorFactor");
+            else if (src.HasProperty("_BaseColor")) baseColor *= src.GetColor("_BaseColor");
+            else if (src.HasProperty("_Color")) baseColor *= src.GetColor("_Color");
+            baseColor.a = 1f;
+
+            mat.SetColor("_BaseColor", baseColor);
+            mat.SetColor("_ShadowColor", new Color(0.40f, 0.40f, 0.56f, 1f));
+            mat.SetFloat("_RampThreshold", 0.34f);
+            mat.SetFloat("_RampSmooth", 0.10f);
+            mat.SetFloat("_SpecStrength", 0.32f);
+            mat.SetFloat("_ColorLift", 0.10f);
+            mat.SetFloat("_Saturation", 1.30f);
+            mat.SetFloat("_OutlineWidth", Mathf.Max(0.0005f, outlineWidth));
+            mat.SetColor("_OutlineColor", new Color(0.04f, 0.03f, 0.05f, 1f));
+            mat.SetShaderPassEnabled("SRPDefaultUnlit", true);
+            return mat;
         }
 
         /// <summary>
@@ -816,6 +862,8 @@ namespace Survival2D.UI
             elixirIconClone.transform.localRotation = elixirBaseLocalRot;
             elixirIconClone.transform.localScale = Vector3.one;
 
+            PrepareIconClone(elixirIconClone, 0.003f);
+
             foreach (var r in elixirIconClone.GetComponentsInChildren<Renderer>(true))
             {
                 if (r == null) continue;
@@ -869,6 +917,8 @@ namespace Survival2D.UI
             healthPotionBaseLocalRot = Quaternion.Euler(12f, -24f, 0f);
             healthPotionIconClone.transform.localRotation = healthPotionBaseLocalRot;
             healthPotionIconClone.transform.localScale = Vector3.one;
+
+            PrepareIconClone(healthPotionIconClone, 0.003f);
 
             foreach (var r in healthPotionIconClone.GetComponentsInChildren<Renderer>(true))
             {

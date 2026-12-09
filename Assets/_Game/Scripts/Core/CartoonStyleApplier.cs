@@ -207,6 +207,7 @@ namespace Survival2D.Core
                 ApplyVibrantPlayerCartoonParams(player);
                 AttachHeroShield(player);
                 AttachHeroWings(player);
+                AttachHeroGarmentFlutter(player);
                 EnableCharacterOcclusionStencil(player);
             }
 
@@ -2093,6 +2094,42 @@ namespace Survival2D.Core
             var flap = wingsPivot.GetComponent<Survival2D.Player.HeroWingFlapAnimator>()
                     ?? wingsPivot.gameObject.AddComponent<Survival2D.Player.HeroWingFlapAnimator>();
             flap.Initialize(leftWing, rightWing, FindTorsoBone(player), player.transform);
+        }
+
+        /// <summary>
+        /// Wires the shader-side cloth flutter to the hero's body mesh so the hanging garment tips
+        /// follow the walk. The bind-pose mask is measured once here; the material instance is fed
+        /// every frame by <see cref="Survival2D.Player.HeroGarmentFlutter"/>.
+        /// </summary>
+        private void AttachHeroGarmentFlutter(GameObject player)
+        {
+            if (player == null) return;
+
+            Transform rig = player.transform.Find("HeroFbxVisual");
+            if (rig == null)
+            {
+                foreach (Transform t in player.GetComponentsInChildren<Transform>(true))
+                {
+                    if (t != null && t.name == "HeroFbxVisual") { rig = t; break; }
+                }
+            }
+            if (rig == null) return;
+
+            SkinnedMeshRenderer body = null;
+            int best = -1;
+            foreach (var smr in rig.GetComponentsInChildren<SkinnedMeshRenderer>(true))
+            {
+                if (smr == null || smr.sharedMesh == null) continue;
+                string n = smr.gameObject.name.ToLowerInvariant();
+                if (n.Contains("wing") || n.Contains("sword") || n.Contains("shield")) continue;
+                int count = smr.sharedMesh.vertexCount;
+                if (count > best) { best = count; body = smr; }
+            }
+            if (body == null) return;
+
+            var flutter = body.GetComponent<Survival2D.Player.HeroGarmentFlutter>();
+            if (flutter == null) flutter = body.gameObject.AddComponent<Survival2D.Player.HeroGarmentFlutter>();
+            flutter.Initialize(body);
         }
 
         /// <summary>

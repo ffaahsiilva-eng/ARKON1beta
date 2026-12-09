@@ -183,9 +183,9 @@ namespace Survival2D.Player
                     heroAnimator.gameObject.AddComponent<OpenSwordArcModifier>();
                 }
 
-                // The locomotion clips lean the body on their own; the fixer levels the torso while the
-                // hero is inside the safe plaza.
-                HeroPostureFixer.Attach(gameObject);
+                // The plaza uses the clip's own pose. No bone is turned afterwards: the legs, the
+                // pelvis and the torso stay exactly as the animation left them, with or without
+                // wings equipped.
             }
             else if (heroAnim != null)
             {
@@ -208,6 +208,29 @@ namespace Survival2D.Player
                 playerHealth.onHealthChanged.AddListener(OnPlayerHealthChanged);
                 playerHealth.onDeath.AddListener(OnPlayerDeath);
                 playerHealth.SetDestroyOnDeath(false);
+            }
+
+            RemoveLegacySelectedHeroVisual();
+        }
+
+        /// <summary>
+        /// Drops the static body the character screen used to stamp on the player. It was a second,
+        /// unanimated copy of the character (and a second Animator), which stayed in the plaza and
+        /// fought the real rig for the pose. Scenes captured before the cleanup still carry it.
+        /// </summary>
+        private void RemoveLegacySelectedHeroVisual()
+        {
+            Transform stale = transform.Find("CustomSelectedHeroVisual");
+            if (stale != null) Destroy(stale.gameObject);
+
+            // The screen used to switch the rig's own renderers off while the copy was shown.
+            Transform rig = transform.Find("HeroFbxVisual");
+            if (rig == null && heroAnimator != null) rig = heroAnimator.transform;
+            if (rig == null) return;
+
+            foreach (var r in rig.GetComponentsInChildren<Renderer>(true))
+            {
+                if (r != null) r.enabled = true;
             }
         }
 
@@ -291,7 +314,11 @@ namespace Survival2D.Player
                                         || (inTransition && nxt.shortNameHash == idleTarget);
                         bool leavingBadPose = cur.IsName("Flying") || nxt.IsName("Flying")
                                            || cur.IsName("Run") || nxt.IsName("Run")
-                                           || cur.IsName("CombatIdle") || nxt.IsName("CombatIdle");
+                                           || cur.IsName("CombatIdle") || nxt.IsName("CombatIdle")
+                                           // SafeWalk holds the last stride when the hero stops: one leg
+                                           // forward and the torso behind it. Without this the plaza kept
+                                           // that pose until something else forced a state change.
+                                           || cur.IsName("SafeWalk") || nxt.IsName("SafeWalk");
                         if (!alreadyIdle && leavingBadPose)
                         {
                             heroAnimator.CrossFadeInFixedTime(idleTarget, 0.14f, 0);

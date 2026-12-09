@@ -24,8 +24,7 @@ namespace Survival2D.UI
 
         private static readonly List<AccountCharacterInfo> AccountCharacters = new List<AccountCharacterInfo>
         {
-            new AccountCharacterInfo { id = "arkon_pumpkin", name = "FabregasZ", className = "Cavaleiro Abóbora", modelResource = null },
-            new AccountCharacterInfo { id = "arkon_char_inicial", name = "Kaelen", className = "Guardião de Arkon", modelResource = "Models/CharInicial" }
+            new AccountCharacterInfo { id = "arkon_pumpkin", name = "FabregasZ", className = "Cavaleiro Abóbora", modelResource = null }
         };
 
         public static int SelectedSlotIndex { get; private set; } = 0;

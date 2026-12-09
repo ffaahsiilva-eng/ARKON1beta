@@ -47,8 +47,16 @@ namespace Survival2D.Inventory
             swGo.transform.SetParent(transform, false);
             sword3DIcon = swGo.AddComponent<RawImage>();
             sword3DIcon.raycastTarget = false;
-            Stretch(sword3DIcon.rectTransform, -4f);
+            // Centered and sized by aspect in FitIcon, so the art always stays inside the cell.
+            sword3DIcon.rectTransform.anchorMin = new Vector2(0.5f, 0.5f);
+            sword3DIcon.rectTransform.anchorMax = new Vector2(0.5f, 0.5f);
+            sword3DIcon.rectTransform.pivot = new Vector2(0.5f, 0.5f);
+            sword3DIcon.rectTransform.anchoredPosition = Vector2.zero;
+            sword3DIcon.rectTransform.sizeDelta = new Vector2(64f, 64f);
             swGo.SetActive(false);
+
+            // Hard guarantee that nothing drawn for the item can escape the slot frame.
+            gameObject.AddComponent<RectMask2D>();
 
             // Fallback styled icon for non-sword items
             var badgeGo = new GameObject("ItemBadge");
@@ -146,10 +154,133 @@ namespace Survival2D.Inventory
 
             topRightTag.text = item.upgradeLevel > 0 ? $"+{item.upgradeLevel}" : "";
             bottomRightQty.text = item.quantity > 1 ? item.quantity.ToString() : "";
+
+            if (sword3DIcon.gameObject.activeSelf)
+            {
+                sword3DIcon.uvRect = GetContentUv(sword3DIcon.texture);
+                FitIcon();
+            }
+        }
+
+        private Vector2 lastCellSize;
+        private static readonly System.Collections.Generic.Dictionary<Texture, Rect> contentUvCache =
+            new System.Collections.Generic.Dictionary<Texture, Rect>();
+
+        /// <summary>
+        /// The icon textures are rendered by an off-screen camera, so the item does not always sit in
+        /// the middle of the square. Read the alpha bounds once per texture and crop the uv rect to
+        /// it, which both centers the art and makes it fill the cell evenly.
+        /// </summary>
+        private static Rect GetContentUv(Texture texture)
+        {
+            if (texture == null) return new Rect(0f, 0f, 1f, 1f);
+
+            Rect cached;
+            if (contentUvCache.TryGetValue(texture, out cached)) return cached;
+
+            Rect result = new Rect(0f, 0f, 1f, 1f);
+            RenderTexture rt = texture as RenderTexture;
+            if (rt != null && rt.width > 0 && rt.height > 0)
+            {
+                Texture2D readable = null;
+                RenderTexture previous = RenderTexture.active;
+                try
+                {
+                    RenderTexture.active = rt;
+                    readable = new Texture2D(rt.width, rt.height, TextureFormat.RGBA32, false);
+                    readable.ReadPixels(new Rect(0f, 0f, rt.width, rt.height), 0, 0);
+                    readable.Apply();
+
+                    int minX = rt.width, minY = rt.height, maxX = -1, maxY = -1;
+                    Color32[] pixels = readable.GetPixels32();
+                    for (int y = 0; y < rt.height; y++)
+                    {
+                        int row = y * rt.width;
+                        for (int x = 0; x < rt.width; x++)
+                        {
+                            if (pixels[row + x].a < 10) continue;
+                            if (x < minX) minX = x;
+                            if (x > maxX) maxX = x;
+                            if (y < minY) minY = y;
+                            if (y > maxY) maxY = y;
+                        }
+                    }
+
+                    if (maxX > minX && maxY > minY)
+                    {
+                        int pad = 2;
+                        minX = Mathf.Max(0, minX - pad);
+                        minY = Mathf.Max(0, minY - pad);
+                        maxX = Mathf.Min(rt.width - 1, maxX + pad);
+                        maxY = Mathf.Min(rt.height - 1, maxY + pad);
+                        result = new Rect(
+                            (float)minX / rt.width,
+                            (float)minY / rt.height,
+                            (float)(maxX - minX + 1) / rt.width,
+                            (float)(maxY - minY + 1) / rt.height);
+                    }
+                }
+                catch
+                {
+                    result = new Rect(0f, 0f, 1f, 1f);
+                }
+                finally
+                {
+                    RenderTexture.active = previous;
+                    if (readable != null) Destroy(readable);
+                }
+            }
+
+            contentUvCache[texture] = result;
+            return result;
+        }
+
+        /// <summary>
+        /// Fits the icon inside the slot keeping its aspect ratio, with a small breathing margin so the
+        /// art never touches the golden frame (and never bleeds into the neighbour cell).
+        /// </summary>
+        private void FitIcon()
+        {
+            if (sword3DIcon == null || Rect == null) return;
+
+            float cellW = Rect.rect.width;
+            float cellH = Rect.rect.height;
+            if (cellW <= 4f || cellH <= 4f)
+            {
+                cellW = Rect.sizeDelta.x > 4f ? Rect.sizeDelta.x : 96f;
+                cellH = Rect.sizeDelta.y > 4f ? Rect.sizeDelta.y : 96f;
+            }
+
+            float maxW = cellW * 0.84f;
+            float maxH = cellH * 0.84f;
+            Texture tex = sword3DIcon.texture;
+            Rect uv = sword3DIcon.uvRect;
+            float aspect = 1f;
+            if (tex != null && tex.height > 0 && uv.height > 0.0001f)
+            {
+                aspect = (uv.width * tex.width) / (uv.height * tex.height);
+            }
+            if (aspect <= 0.0001f) aspect = 1f;
+
+            float w = maxW;
+            float h = w / aspect;
+            if (h > maxH)
+            {
+                h = maxH;
+                w = h * aspect;
+            }
+
+            sword3DIcon.rectTransform.sizeDelta = new Vector2(w, h);
+            lastCellSize = new Vector2(cellW, cellH);
         }
 
         private void Update()
         {
+            if (sword3DIcon != null && sword3DIcon.gameObject.activeSelf && Rect != null)
+            {
+                Vector2 cell = Rect.rect.size;
+                if ((cell - lastCellSize).sqrMagnitude > 0.5f) FitIcon();
+            }
             if (glowOverlay != null && glowOverlay.color.a > 0f)
             {
                 glowOverlay.color = Color.clear;

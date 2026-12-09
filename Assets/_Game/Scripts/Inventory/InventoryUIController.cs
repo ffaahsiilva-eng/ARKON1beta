@@ -288,8 +288,9 @@ namespace Survival2D.Inventory
                 img.color = Color.clear;
                 img.rectTransform.anchorMin = tabs[i].min;
                 img.rectTransform.anchorMax = tabs[i].max;
-                img.rectTransform.offsetMin = Vector2.zero;
-                img.rectTransform.offsetMax = Vector2.zero;
+                // The highlight lives inside the tab's painted frame instead of eating its border.
+                img.rectTransform.offsetMin = new Vector2(5f, 5f);
+                img.rectTransform.offsetMax = new Vector2(-5f, -5f);
                 filterFills[tabs[i].f] = img;
 
                 // Crisp golden-yellow border + inner glow overlay (matching the selected "Itens" style)
@@ -300,7 +301,7 @@ namespace Survival2D.Inventory
                 frameImg.type = Image.Type.Sliced;
                 frameImg.color = Color.clear;
                 frameImg.raycastTarget = false;
-                StretchFull(frameImg.rectTransform);
+                StretchFull(frameImg.rectTransform, 5f);
                 filterFrames[tabs[i].f] = frameImg;
 
                 var outl = frameGo.AddComponent<Outline>();

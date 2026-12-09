@@ -60,6 +60,22 @@ namespace Survival2D.UI
             HookPlayer();
         }
 
+        /// <summary>
+        /// Rebuilds the logo art on every play entry, even when the editor keeps the previous
+        /// session's UI alive (scene reload disabled). Without this the old snow layer can survive
+        /// into the next run and hide the current one.
+        /// </summary>
+        [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.AfterSceneLoad)]
+        private static void RefreshLogoArtOnPlay()
+        {
+            var huds = FindObjectsByType<GameHUD>(FindObjectsInactive.Include, FindObjectsSortMode.None);
+            for (int i = 0; i < huds.Length; i++)
+            {
+                if (huds[i] == null) continue;
+                huds[i].SendMessage("ReplaceTimerWithLogo", SendMessageOptions.DontRequireReceiver);
+            }
+        }
+
         private void OnDestroy()
         {
             if (subscribedCurrency && CurrencyManager.Instance != null)
@@ -177,9 +193,33 @@ namespace Survival2D.UI
             {
                 timerText.gameObject.SetActive(false);
             }
+            if (parentTransform == null) return;
+
+            // A session that keeps its UI alive (no scene reload) would otherwise stack a second
+            // logo and a second snow layer on top of the old ones. Clear the previous art first, so
+            // the logo and the snowfall always come from the current build.
+            for (int i = parentTransform.childCount - 1; i >= 0; i--)
+            {
+                Transform child = parentTransform.GetChild(i);
+                if (child == null) continue;
+                if (child.name == "ArkonTopLogo" || child.name.StartsWith("LogoSnow"))
+                {
+                    Destroy(child.gameObject);
+                }
+            }
 
             Texture2D logoTex = Resources.Load<Texture2D>("UI/ArkonTopLogo");
-            if (logoTex == null || parentTransform == null) return;
+            if (logoTex == null) return;
+
+            float targetHeight = 76f;
+            float aspect = logoTex.height > 0 ? (float)logoTex.width / logoTex.height : 2.8f;
+            float logoWidth = targetHeight * aspect;
+
+            // Snow behind the lettering, then a lighter layer in front, so the flakes wrap around the
+            // metal logo instead of sitting flat on top of it.
+            ArkonLogoSnow.Attach(parentTransform as RectTransform,
+                new Vector2(logoWidth + 190f, 132f), new Vector2(0f, 4f),
+                40, 4f, 9f, 0.38f, 0.80f, 24f, 54f, null, "LogoSnowBack");
 
             var logoGo = new GameObject("ArkonTopLogo");
             logoGo.transform.SetParent(parentTransform, false);
@@ -189,10 +229,7 @@ namespace Survival2D.UI
             rt.anchorMax = new Vector2(0.5f, 1f);
             rt.pivot = new Vector2(0.5f, 1f);
             rt.anchoredPosition = new Vector2(0f, -12f);
-
-            float targetHeight = 76f;
-            float aspect = logoTex.height > 0 ? (float)logoTex.width / logoTex.height : 2.8f;
-            rt.sizeDelta = new Vector2(targetHeight * aspect, targetHeight);
+            rt.sizeDelta = new Vector2(logoWidth, targetHeight);
 
             var rawImg = logoGo.AddComponent<RawImage>();
             rawImg.texture = logoTex;
@@ -204,6 +241,10 @@ namespace Survival2D.UI
             {
                 rawImg.material = new Material(shineShader);
             }
+
+            ArkonLogoSnow.Attach(parentTransform as RectTransform,
+                new Vector2(logoWidth + 150f, 124f), new Vector2(0f, -2f),
+                22, 3f, 7f, 0.50f, 0.95f, 30f, 62f, null, "LogoSnowFront");
         }
 
         private void ReplaceBottomHudWithDragonBar()

@@ -13,6 +13,10 @@ namespace Survival2D.Player
         [SerializeField] private float idleSpineLiftDegrees = 0f;
         [SerializeField] private float idleHandLiftDegrees = 18f;
 
+        [Header("Right Arm Drop")]
+        [SerializeField] private float armDropDegrees = 10f;
+        [SerializeField] private float bladeDropBias = 0.12f;
+
         [Header("Wide Horizontal Slash")]
         [SerializeField] private float slashDuration = 0.34f;
 
@@ -196,7 +200,10 @@ namespace Survival2D.Player
             HeroWingFlapAnimator.IsMovingForward = hasWings && isMoving;
             if (transform != playerRoot)
             {
-                if (hasWings)
+                // The recline is the flight pose: shoulders back and feet forward with the pair on.
+                // Inside the plaza the hero keeps exactly the pose he has without the wings.
+                bool inSafe = Survival2D.Core.SafeZone.IsInsideSafePlaza(playerRoot.position, -0.15f);
+                if (hasWings && !inSafe)
                 {
                     // Idle: recline shoulders back (-16°), feet forward; Moving: lean upper body forward (+18°), feet back
                     float targetPitch = isMoving ? 18f : -16f;
@@ -303,12 +310,14 @@ namespace Survival2D.Player
                      anim.GetCurrentAnimatorStateInfo(0).IsName("ArmedCombatIdle"));
                 if (isIdleState)
                 {
-                    // Let Parado_com_arma / IdleLooking drive the arm pose while aiming the blade forward in combat idle
-                    AimSwordBlade((pFwd * 0.90f + pUp * 0.36f + pRight * 0.16f).normalized, pRight);
+                    // Let Parado_com_arma / IdleLooking drive the arm pose, drop the whole arm a touch
+                    // and keep the hilt inside the hand while the steel hangs slightly down.
+                    PoseRightArmAndBlade(pRight, pUp, pFwd);
                 }
                 else
                 {
-                    // Upright Run guard posture with sword held forward & up
+                    // Upright guard while moving: hold the arm forward, still with the wrist and hilt
+                    // moving together so the sword never reads as detached from the hand.
                     if (spine != null) spine.Rotate(pRight, -idleSpineLiftDegrees, Space.World);
                     if (rightHand != null)
                     {
@@ -316,9 +325,34 @@ namespace Survival2D.Player
                         rightHand.Rotate(pFwd, -16f, Space.World);
                     }
 
-                    Vector3 guardBladeDir = (pFwd * 0.88f + pUp * 0.42f + pRight * 0.20f).normalized;
-                    AimSwordBlade(guardBladeDir, pRight);
+                    PoseRightArmAndBlade(pRight, pUp, pFwd);
                 }
+            }
+        }
+
+        /// <summary>
+        /// Lowers the right upper arm a little and lets the blade follow the wrist direction, so the
+        /// hilt stays seated in the hand instead of aiming at a separate angle.
+        /// </summary>
+        private void PoseRightArmAndBlade(Vector3 pRight, Vector3 pUp, Vector3 pFwd)
+        {
+            if (rightUpperArm == null || rightLowerArm == null || rightHand == null) return;
+
+            Vector3 upper = rightLowerArm.position - rightUpperArm.position;
+            if (upper.sqrMagnitude > 0.0001f)
+            {
+                Vector3 axis = Vector3.Cross(upper.normalized, Vector3.up);
+                if (axis.sqrMagnitude > 0.0001f)
+                {
+                    rightUpperArm.Rotate(axis.normalized, -armDropDegrees, Space.World);
+                }
+            }
+
+            Vector3 wrist = rightHand.position - rightLowerArm.position;
+            if (wrist.sqrMagnitude > 0.0001f)
+            {
+                Vector3 bladeDir = (wrist.normalized * 0.72f + pFwd * 0.30f - pUp * bladeDropBias).normalized;
+                AimSwordBlade(bladeDir, pRight);
             }
         }
 

@@ -132,6 +132,15 @@ namespace Survival2D.UI
             Texture2D logoTex = Resources.Load<Texture2D>(LogoResourcePath);
             if (logoTex != null)
             {
+                float logoWidth = 860f;
+                float logoHeight = logoWidth * ((float)logoTex.height / Mathf.Max(1, logoTex.width));
+
+                // Snow drifting behind and in front of the metal lettering, so the flakes wrap the
+                // logo instead of looking like a flat sticker on top of it.
+                ArkonLogoSnow.Attach(transform as RectTransform,
+                    new Vector2(logoWidth + 340f, logoHeight + 260f), Vector2.zero,
+                    96, 7f, 17f, 0.45f, 0.92f, 30f, 72f, new Vector2(0.5f, 0.5f), "LogoSnowTitleBack");
+
                 var logoGo = new GameObject("ArkonTitleLogo");
                 logoGo.transform.SetParent(transform, false);
                 var logoImg = logoGo.AddComponent<RawImage>();
@@ -144,10 +153,11 @@ namespace Survival2D.UI
                 logoRect.anchorMax = new Vector2(0.5f, 0.5f);
                 logoRect.pivot = new Vector2(0.5f, 0.5f);
                 logoRect.anchoredPosition = Vector2.zero;
-
-                float logoWidth = 860f;
-                float logoHeight = logoWidth * ((float)logoTex.height / Mathf.Max(1, logoTex.width));
                 logoRect.sizeDelta = new Vector2(logoWidth, logoHeight);
+
+                ArkonLogoSnow.Attach(transform as RectTransform,
+                    new Vector2(logoWidth + 260f, logoHeight + 220f), Vector2.zero,
+                    44, 4f, 10f, 0.55f, 0.98f, 38f, 84f, new Vector2(0.5f, 0.5f), "LogoSnowTitleFront");
             }
 
             // 4. Floating fire embers overlay

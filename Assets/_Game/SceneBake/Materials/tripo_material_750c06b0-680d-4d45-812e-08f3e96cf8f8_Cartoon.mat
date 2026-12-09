@@ -37,6 +37,13 @@ Material:
     - _Cutoff: 0.5
     - _EmissionBoost: 1.8
     - _FadeAlpha: 1
+    - _HemBottomY: 0.3
+    - _HemFlutter: 0
+    - _HemFlutterFreq: 9
+    - _HemFlutterPhase: 0
+    - _HemFlutterSpeed: 4
+    - _HemRadiusMin: 0.2
+    - _HemTopY: 1
     - _OutlineWidth: 0.018
     - _RampSmooth: 0.024
     - _RampThreshold: 0.38
@@ -50,14 +57,17 @@ Material:
     - _WindStrength: 0
     - _WingFlutter: 0.055
     - _WingFlutterFreq: 6.5
-    - _WingFlutterPhase: 298.34695
+    - _WingFlutterPhase: 204.196
     - _WingFlutterSpeed: 5.2
     - _WingSpan: 0.23345712
     - _WingTipHeight: 0.45921388
     - _WingTipTop: -0.039504386
     m_Colors:
     - _BaseColor: {r: 1, g: 1, b: 1, a: 1}
-    - _EmissionColor: {r: 1.8114066, g: 0.25359693, b: 0.0815133, a: 0.9057033}
+    - _EmissionColor: {r: 1.6850811, g: 0.23591135, b: 0.07582866, a: 0.84254056}
+    - _HemAxis: {r: 0, g: 1, b: 0, a: 0}
+    - _HemCenter: {r: 0, g: 0, b: 0, a: 0}
+    - _HemTrailDir: {r: 0, g: 0, b: -1, a: 0}
     - _OutlineColor: {r: 0.03, g: 0.03, b: 0.05, a: 1}
     - _ShadowColor: {r: 0.36, g: 0.44, b: 0.66, a: 1}
   m_BuildTextureStacks: []

@@ -31,6 +31,18 @@ Shader "Survival2D/ComicToonURP"
         _WingTipTop ("Wing Flutter Top", Float) = 0.0
         _WingTipHeight ("Wing Flutter Falloff", Float) = 1.0
 
+        [Header(Garment Hem Flutter)]
+        _HemFlutter ("Hem Cloth Flutter", Range(0.0, 0.2)) = 0.0
+        _HemFlutterSpeed ("Hem Flutter Speed", Range(0.0, 12.0)) = 4.0
+        _HemFlutterFreq ("Hem Cloth Lag", Range(0.0, 24.0)) = 9.0
+        _HemFlutterPhase ("Hem Flutter Phase", Float) = 0.0
+        _HemTrailDir ("Hem Trail Dir (OS)", Vector) = (0, 0, -1, 0)
+        _HemCenter ("Hem Center (OS)", Vector) = (0, 0, 0, 0)
+        _HemAxis ("Hem Up Axis (OS)", Vector) = (0, 1, 0, 0)
+        _HemTopY ("Hem Top (OS)", Float) = 1.0
+        _HemBottomY ("Hem Bottom (OS)", Float) = 0.3
+        _HemRadiusMin ("Hem Inner Radius (OS)", Float) = 0.2
+
         [HideInInspector] _Cutoff ("Alpha Cutoff", Range(0.0, 1.0)) = 0.5
         [HideInInspector] _FadeAlpha ("Fade Alpha", Range(0.0, 1.0)) = 1.0
         [HideInInspector] _StencilRef ("Stencil Reference", Float) = 0
@@ -80,6 +92,16 @@ Shader "Survival2D/ComicToonURP"
             float _WingSpan;
             float _WingTipTop;
             float _WingTipHeight;
+            float _HemFlutter;
+            float _HemFlutterSpeed;
+            float _HemFlutterFreq;
+            float _HemFlutterPhase;
+            float4 _HemTrailDir;
+            float4 _HemCenter;
+            float4 _HemAxis;
+            float _HemTopY;
+            float _HemBottomY;
+            float _HemRadiusMin;
             half _Cutoff;
             half _FadeAlpha;
         CBUFFER_END
@@ -130,6 +152,51 @@ Shader "Survival2D/ComicToonURP"
                 positionOS.x -= wave * _WingFlutter * 0.20 * weight;
             }
             return positionOS;
+        }
+
+        // Loose cloth for the hanging garment tips around the hero's waist. The mask lives in object
+        // space on the bind pose, measured along the skeleton's own up axis (the export does not keep
+        // the mesh Y-up), narrowed to the outer hem by its distance from the body axis. The trailing
+        // direction is pushed in from the controller, and the wave phase grows with the radius so each
+        // tattered point lags the one beside it.
+        inline float3 ApplyHemFlutter(float3 positionOS)
+        {
+            if (_HemFlutter > 0.00001)
+            {
+                float3 axis = _HemAxis.xyz;
+                float axisLen = length(axis);
+                axis = axisLen > 0.0001 ? axis / axisLen : float3(0.0, 1.0, 0.0);
+
+                float3 rel = positionOS - _HemCenter.xyz;
+                float along = dot(rel, axis);
+                float band = saturate((_HemTopY - along) / max(_HemTopY - _HemBottomY, 0.0001));
+                band = band * band * (3.0 - 2.0 * band);
+
+                float radius = length(rel - axis * along);
+                float outer = smoothstep(_HemRadiusMin, _HemRadiusMin * 1.35 + 0.0001, radius);
+
+                float weight = band * outer;
+                weight *= weight;
+
+                float phase = _HemFlutterPhase + _Time.y * _HemFlutterSpeed
+                            - radius * _HemFlutterFreq - band * 1.9;
+                float wave = sin(phase) * 0.72 + sin(phase * 1.71 + 1.3) * 0.28;
+
+                float3 trail = _HemTrailDir.xyz - axis * dot(_HemTrailDir.xyz, axis);
+                float trailLen = length(trail);
+                trail = trailLen > 0.0001 ? trail / trailLen : cross(axis, float3(0.0, 0.0, 1.0));
+                float3 perp = cross(axis, trail);
+
+                float3 offset = trail * wave + perp * (cos(phase * 0.82 + 0.7) * 0.55);
+                positionOS += offset * (_HemFlutter * weight);
+                positionOS += axis * (sin(phase * 1.1 + 0.5) * 0.30 * _HemFlutter * weight);
+            }
+            return positionOS;
+        }
+
+        inline float3 ApplyClothFlutter(float3 positionOS)
+        {
+            return ApplyHemFlutter(ApplyWingFlutter(positionOS));
         }
         ENDHLSL
 
@@ -192,7 +259,7 @@ Shader "Survival2D/ComicToonURP"
                 UNITY_SETUP_INSTANCE_ID(input);
                 UNITY_TRANSFER_INSTANCE_ID(input, output);
 
-                float3 positionOS = ApplyWingFlutter(input.positionOS.xyz);
+                float3 positionOS = ApplyClothFlutter(input.positionOS.xyz);
                 float3 positionWS = TransformObjectToWorld(positionOS);
                 ApplyComicWind(positionWS, input.positionOS.y);
                 VertexNormalInputs normInputs = GetVertexNormalInputs(input.normalOS);
@@ -339,7 +406,7 @@ Shader "Survival2D/ComicToonURP"
                 UNITY_SETUP_INSTANCE_ID(input);
                 UNITY_TRANSFER_INSTANCE_ID(input, output);
 
-                VertexPositionInputs posInputs = GetVertexPositionInputs(ApplyWingFlutter(input.positionOS.xyz));
+                VertexPositionInputs posInputs = GetVertexPositionInputs(ApplyClothFlutter(input.positionOS.xyz));
                 VertexNormalInputs normInputs = GetVertexNormalInputs(input.normalOS);
 
                 output.positionCS = posInputs.positionCS;
@@ -415,7 +482,7 @@ Shader "Survival2D/ComicToonURP"
                 UNITY_SETUP_INSTANCE_ID(input);
                 UNITY_TRANSFER_INSTANCE_ID(input, output);
 
-                float3 positionWS = TransformObjectToWorld(ApplyWingFlutter(input.positionOS.xyz));
+                float3 positionWS = TransformObjectToWorld(ApplyClothFlutter(input.positionOS.xyz));
                 ApplyComicWind(positionWS, input.positionOS.y);
                 float3 nOS = dot(input.smoothNorm, input.smoothNorm) > 0.01 ? input.smoothNorm : input.normalOS;
                 float3 normalWS = normalize(TransformObjectToWorldNormal(nOS));
@@ -482,7 +549,7 @@ Shader "Survival2D/ComicToonURP"
                 UNITY_SETUP_INSTANCE_ID(input);
                 UNITY_TRANSFER_INSTANCE_ID(input, output);
 
-                float3 positionWS = TransformObjectToWorld(ApplyWingFlutter(input.positionOS.xyz));
+                float3 positionWS = TransformObjectToWorld(ApplyClothFlutter(input.positionOS.xyz));
                 float3 normalWS = TransformObjectToWorldNormal(input.normalOS);
 
                 #if _CASTING_PUNCTUAL_LIGHT_SHADOW
@@ -541,7 +608,7 @@ Shader "Survival2D/ComicToonURP"
                 Varyings output;
                 UNITY_SETUP_INSTANCE_ID(input);
                 UNITY_TRANSFER_INSTANCE_ID(input, output);
-                output.positionCS = TransformObjectToHClip(ApplyWingFlutter(input.positionOS.xyz));
+                output.positionCS = TransformObjectToHClip(ApplyClothFlutter(input.positionOS.xyz));
                 return output;
             }
 
